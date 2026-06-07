@@ -1,0 +1,469 @@
+# icfj — Public API
+
+Java library to parse, validate, build, and write **Indent Comma Format (ICF)** files. Zero runtime dependencies; pure Core Java.
+
+- **Group / Artifact:** `org.icformat:icfj`
+- **Java:** 11+
+- **Encoding:** all I/O uses UTF-8 (the ICF default)
+
+> This file is the canonical reference for the public API. It is kept in sync with the source by hand &mdash; any change that adds, renames, or removes a public method (or a public constant / constructor) must be reflected here in the same change. See `CLAUDE.md` for the maintenance rule.
+
+---
+
+## Quick start
+
+```java
+// 1. Read a file and navigate the data
+IcfDocument doc  = Icf.parse(Paths.get("invoice.icf"));
+IcfNode     data = doc.toIcfNode();
+String city = data.path("indexdata").path("masterindex")
+                  .path("Project").path("Location").asText();
+
+// 2. Validate
+ValidationResult result = Icf.validate(icfText);
+if (!result.isValid()) result.getErrors().forEach(System.out::println);
+
+// 3. Build a node from scratch and write it
+IcfObject root = IcfNode.object();
+root.putObject("vendor").put("id", "V001").put("email", "v@example.com");
+root.putArray("items").addObject().put("sku", "A1").put("qty", 100);
+String icf = Icf.write(root);
+```
+
+---
+
+## 1. `org.icformat.icfj.Icf` — entry-point facade
+
+Static methods that cover the whole lifecycle.
+
+### Parse
+| Method | Description |
+|---|---|
+| `IcfDocument parse(String text)` | Parses ICF text. Throws `IcfParseException` if it contains errors. |
+| `IcfDocument parse(Reader reader)` | Reads UTF-8 from a `Reader`. |
+| `IcfDocument parse(InputStream in)` | Reads UTF-8 from an `InputStream`. |
+| `IcfDocument parse(Path path)` | Reads UTF-8 from a file. |
+| `IcfDocument parseLenient(String text)` | Best-effort parse, never throws on content errors. Inspect issues via `validate(...)`. |
+
+### Validate
+| Method | Description |
+|---|---|
+| `ValidationResult validate(String text)` | Collects errors + warnings. Never throws on content problems. |
+| `ValidationResult validate(Reader reader)` | |
+| `ValidationResult validate(InputStream in)` | |
+| `ValidationResult validate(Path path)` | |
+| `boolean isValid(String text)` | True when `validate(...)` reports no errors. |
+
+### Write
+| Method | Description |
+|---|---|
+| `String write(IcfDocument document)` | Faithful — uses the document's own metadata and schema. `parse → write → parse` round-trips. |
+| `String write(IcfNode data)` | Convenience — infers a schema from a built node. Object → one record; array → many. |
+| `void write(IcfDocument document, Path path)` | Writes UTF-8 to a file. |
+| `void write(IcfNode data, Path path)` | Writes UTF-8 to a file. |
+| `String writeWithChecksum(IcfDocument document)` | Like `write`, but computes and emits a fresh `@checksum` over the canonical content (spec §19) using the document's `@hashmethod`, replacing any stored value. No checksum is emitted if the method is unregistered. |
+| `String writeWithChecksum(IcfNode data)` | Like `write(IcfNode)`, but also emits a computed `@checksum`. |
+| `void writeWithChecksum(IcfDocument document, Path path)` | Writes UTF-8 to a file, with a computed `@checksum`. |
+| `void writeWithChecksum(IcfNode data, Path path)` | Writes UTF-8 to a file, with a computed `@checksum`. |
+
+### Generate ICX (companion index)
+| Method | Description |
+|---|---|
+| `IcfDocument generateIcx(IcfDocument source)` | Builds the ICX index as an `IcfDocument`. Serialize with `write(...)` to produce `.icx` text. Positional fields are empty. |
+| `IcfDocument generateIcx(IcfDocument source, String sourceFileName)` | Also emits `@source <filename>`. |
+| `IcfDocument generateIcx(IcfDocument source, String sourceFileName, String sourceText)` | Re-scans `sourceText` to populate `Line`, `Offset`, `Size`, and SHA-256 `Checksum` for every record. |
+
+---
+
+## 2. `org.icformat.icfj.model.IcfNode` — the native data tree
+
+Abstract base for the five node kinds: `IcfObject`, `IcfArray`, `IcfString`, `IcfNull`, `IcfMissing`. Mirrors a JSON-tree API but is dependency-free.
+
+### Factories (static)
+| Method | Description |
+|---|---|
+| `IcfObject object()` | New empty object. |
+| `IcfArray array()` | New empty array. |
+| `IcfString text(String value)` | A scalar text node (empty string allowed). |
+| `IcfNode nullNode()` | Singleton explicit `null`. |
+| `IcfNode missing()` | Singleton sentinel for absent lookups. |
+| `IcfNode of(String value)` | `null` → `IcfNull`; otherwise `IcfString`. |
+
+### Type checks
+`getType()` → `OBJECT \| ARRAY \| STRING \| NULL \| MISSING`
+`isObject()`, `isArray()`, `isString()`, `isNull()`, `isMissing()`, `isContainer()`, `isValue()`
+
+### Navigation
+| Method | Description |
+|---|---|
+| `IcfNode get(String field)` | Field of an object, or `null` if absent. |
+| `IcfNode get(int index)` | Element of an array, or `null` if out of range. |
+| `IcfNode path(String field)` | Like `get` but returns `IcfMissing` instead of `null`, so chains can't NPE. |
+| `IcfNode path(int index)` | Same, for arrays. |
+| `boolean has(String field)` | |
+| `int size()` | Field count (object) or element count (array). |
+| `boolean isEmpty()` | |
+| `List<String> fieldNames()` | Object field names, in insertion order. |
+| `Map<String, IcfNode> fields()` | Unmodifiable, ordered. |
+| `List<IcfNode> elements()` | Unmodifiable, ordered. |
+
+### Value access
+| Method | Description |
+|---|---|
+| `String textValue()` | Raw string for `IcfString`; `null` for every other kind. |
+| `String asText()` | Best-effort text: value for strings, `""` for null/missing/containers. |
+| `String asText(String defaultValue)` | |
+
+### Serialization (no external library)
+| Method | Description |
+|---|---|
+| `String toJsonString()` | Compact JSON. |
+| `String toPrettyString()` | Indented JSON. |
+| `String toString()` | Same as `toJsonString()`. |
+
+---
+
+## 3. `IcfObject` — build & mutate (extends `IcfNode`)
+
+All `put`/`set` methods return `this` for chaining. `putObject` and `putArray` return the **new child** so you can keep building into it.
+
+| Method | Returns | Description |
+|---|---|---|
+| `set(String name, IcfNode value)` | `this` | `null` node → stored as `IcfNull`. |
+| `put(String name, IcfNode value)` | `this` | Alias of `set`. |
+| `put(String name, String value)` | `this` | `null` string → `IcfNull`; else `IcfString`. |
+| `put(String name, long value)` | `this` | Stored as text (ICF is untyped). |
+| `put(String name, double value)` | `this` | Stored as text. |
+| `put(String name, boolean value)` | `this` | Stored as text. |
+| `putNull(String name)` | `this` | Explicit null. |
+| `putObject(String name)` | the new `IcfObject` | Adds a fresh child and descends. |
+| `putArray(String name)` | the new `IcfArray` | Adds a fresh child and descends. |
+| `IcfNode remove(String name)` | the removed node | |
+
+Standard `equals` / `hashCode` based on contents.
+
+---
+
+## 4. `IcfArray` — build & mutate (extends `IcfNode`)
+
+All `add` methods return `this`. `addObject` / `addArray` return the **new child**.
+
+| Method | Returns | Description |
+|---|---|---|
+| `add(IcfNode value)` | `this` | `null` → `IcfNull`. |
+| `add(String value)` | `this` | `null` → `IcfNull`. |
+| `add(long value)` | `this` | Stored as text. |
+| `add(double value)` | `this` | Stored as text. |
+| `add(boolean value)` | `this` | Stored as text. |
+| `addNull()` | `this` | |
+| `addObject()` | the new `IcfObject` | Appends and descends. |
+| `addArray()` | the new `IcfArray` | Appends and descends. |
+
+---
+
+## 5. `IcfDocument` — a fully parsed (or built) ICF document
+
+| Method | Description |
+|---|---|
+| `IcfMetadata getMetadata()` | |
+| `IcfSchema getSchema()` | The **default** schema (the anonymous one if present, else the first one declared). Backward-compatible. |
+| `IcfSchemas getSchemas()` | All schemas in the document, keyed by id (spec §7). |
+| `IcfMasters getMasters()` | Master-data section (empty if absent). |
+| `boolean hasMasters()` | |
+| `List<IcfRecord> getRecords()` | |
+| `int getRecordCount()` | |
+| `IcfRecord getRecord(int index)` | |
+| `IcfNode toIcfNode()` | The document's data: one record → its object; otherwise an array of records. |
+| `IcfArray getRecordsAsArray()` | Always an array, regardless of record count. |
+| `String toJsonString()` | Compact JSON of the data, no external library. |
+| `String toPrettyString()` | Indented JSON. |
+
+Constructors:
+- `new IcfDocument(IcfMetadata, IcfSchema, List<IcfRecord>)` — single anonymous schema, empty masters.
+- `new IcfDocument(IcfMetadata, IcfSchema, IcfMasters, List<IcfRecord>)` — single anonymous schema.
+- `new IcfDocument(IcfMetadata, IcfSchemas, IcfMasters, List<IcfRecord>)` — full constructor for multi-schema documents.
+
+---
+
+## 6. `IcfRecord` — a single `@record` block
+
+| Method | Description |
+|---|---|
+| `IcfObject getData()` | Record body as a native object. |
+| `Map<String,String> getAttributes()` | Attributes from the `@record` line, in declaration order. |
+| `String getAttribute(String name)` | |
+| `String getId()` / `getUuid()` / `getCreated()` / `getModified()` / `getRevision()` | Shorthands for the reserved attributes (spec §11). |
+| `String getSchemaId()` | The `schema=` attribute &mdash; identifies which `@schema id=...` block this record belongs to. `null` when absent (record uses the default schema). |
+
+Constructor: `new IcfRecord(Map<String,String> attributes, IcfObject data)`.
+
+Attribute values may contain escaped whitespace (`note=South\ Zone` → `"South Zone"`); the parser unescapes them, the writer re-escapes on output.
+
+---
+
+## 6a. `IcfMasters` — the `@masters` section
+
+Typed collection of reusable master rows (spec §13). Each type maps to an `IcfArray` of `IcfObject` rows whose fields come from the schema's `masters:` child for that type. The **first field is the primary key**.
+
+| Method | Description |
+|---|---|
+| `boolean isEmpty()` / `int typeCount()` / `int totalEntryCount()` | |
+| `Set<String> getTypes()` | All declared type names. |
+| `boolean hasType(String typeName)` | |
+| `IcfArray getType(String typeName)` | All entries for a type, or `null`. |
+| `Map<String, IcfArray> asMap()` | Unmodifiable, ordered. |
+| `IcfArray putType(String typeName)` | Returns the array, creating it if absent. |
+| `IcfObject addEntry(String typeName)` | Appends a fresh empty entry, returns it for population. |
+| `IcfObject find(String typeName, String primaryKey)` | Looks up an entry by the value of its first field. |
+| `IcfObject resolveReference(String reference)` | Parses `"Type:Id"` and returns the matching entry, or `null`. |
+| `static String MASTERS_NODE_NAME` | The reserved schema container name (`"masters"`). |
+
+---
+
+## 7. `IcfSchema` — the schema tree
+
+| Method | Description |
+|---|---|
+| `SchemaNode getRoot()` | Synthetic unnamed root whose children are the top-level nodes. |
+| `Map<String,SchemaNode> getTopLevelNodes()` | Ordered, by declaration. |
+| `SchemaNode getTopLevelNode(String name)` | |
+| `boolean isEmpty()` | |
+
+### `IcfSchemas` — keyed collection of schemas (spec §7 multi-schema)
+
+Holds one `IcfSchema` per `@schema id=...` directive. The anonymous schema (a bare `@schema`) is stored under `IcfSchemas.DEFAULT_ID` (`""`).
+
+| Method | Description |
+|---|---|
+| `boolean isEmpty()` / `int size()` | |
+| `Set<String> ids()` | All schema ids in declaration order. |
+| `boolean has(String id)` | |
+| `IcfSchema get(String id)` | Returns the schema for the id, or `null`. `null` id maps to `DEFAULT_ID`. |
+| `IcfSchema getDefault()` | The anonymous schema if present, otherwise the first one added. `null` only when the collection is empty. |
+| `Map<String,IcfSchema> asMap()` | Unmodifiable, ordered. |
+| `IcfSchema add(String id, IcfSchema schema)` | Stores `schema` under `id`. Returns the stored schema. |
+| `IcfSchema getOrCreate(String id)` | Returns the schema, creating an empty one if absent. |
+| `static String DEFAULT_ID` | `""` — the id of an `@schema` declared without `id=`. |
+
+### `SchemaNode`
+A schema node is one of:
+- **Container** — has `getChildren()`; maps to a nested JSON object.
+- **Leaf object** — no children, has scalar `getFields()`; filled by a single `= row`.
+- **Leaf collection** (`Name[]:`) — `isCollection() == true`; filled by zero-or-more `= rows` → array.
+
+| Method | Description |
+|---|---|
+| `String getName()` / `setName(String)` | |
+| `boolean isCollection()` / `setCollection(boolean)` | |
+| `boolean isLeaf()` | True iff `getChildren()` is empty. |
+| `List<String> getFields()` / `setFields(List<String>)` | Declared field names, in order. |
+| `Map<String, SchemaNode> getChildren()` | Unmodifiable view. |
+| `SchemaNode getChild(String name)` | |
+| `boolean hasChild(String name)` | |
+| `void addChild(SchemaNode child)` | |
+
+---
+
+## 8. `IcfMetadata` — the `@`-directives
+
+Backed by an ordered map of `name → value` (no leading `@`). Section markers (`@schema`, `@data`, `@record`) are **not** stored here.
+
+| Method | Description |
+|---|---|
+| `void put(String name, String value)` | Sets a `@directive`. |
+| `String get(String name)` | |
+| `boolean has(String name)` | |
+| `Map<String,String> asMap()` | All `@directives`, unmodifiable, ordered. |
+| `void putUserMetadata(String name, String value)` | Adds an entry to the `@metadata` user section (spec §5). |
+| `String getUserMetadata(String name)` | |
+| `boolean hasUserMetadata(String name)` / `boolean hasUserMetadata()` | |
+| `Map<String,String> userMetadataAsMap()` | All `@metadata` entries, unmodifiable, ordered. |
+| `String getKind()` | The `@kind` directive (`"icf"` or `"icx"`). `null` when not declared; the writer defaults emitted output to `@kind icf`. |
+| `String getRecords()` | Raw value of the `@records` directive (total record count, as a string). |
+| `Integer getRecordsAsInt()` | `@records` parsed as an integer, or `null` when absent / non-numeric. |
+| `String getVersion()` / `getEncoding()` / `getSpecification()` | |
+| `String getSchemaUrl()` / `getNamespace()` / `getVendor()` | |
+| `String getGenerator()` / `getCreated()` / `getModified()` / `getChecksum()` / `getRevision()` | |
+| `String getHashMethod()` | The `@hashmethod` directive (checksum algorithm). `null` when absent; defaults to `DEFAULT_HASH_METHOD` (`"sha256"`). `md5`/`crc32` built in; `crc32c`/`xxh3` reserved for the extension point. |
+| `String getIndex()` | The `@index` directive (associated ICX filename, ICF spec §13). |
+| `String getSource()` | ICX-only: the `@source` directive (associated ICF filename). |
+| `String getSourceRevision()` | ICX-only: the `@sourcerevision` directive (the ICF revision the index was built from, ICX spec §4). |
+| `String getSourceChecksum()` | ICX-only: the `@sourcechecksum` directive (ICF content checksum, excluding metadata; mirrors the ICF's `@checksum`). |
+| `String getSourceFileChecksum()` | ICX-only: the `@sourcefilechecksum` directive (full-file ICF checksum, including metadata). |
+| `char getDelimiterChar()` | Resolves `@delimiter` (`comma`, `tab`, `semicolon`, `pipe`, `space`, or a single char). Defaults to `,`. |
+| `char getEscapeChar()` | Resolves `@escape` (`backslash` or a single char). Defaults to `\\`. |
+| `static char resolveDelimiter(String)` / `resolveEscape(String)` | Standalone resolvers. |
+
+Constants: `DEFAULT_DELIMITER = ','`, `DEFAULT_ESCAPE = '\\'`, `DEFAULT_HASH_METHOD = "sha256"`.
+
+---
+
+## 9. Validation results
+
+### `ValidationResult`
+| Method | Description |
+|---|---|
+| `boolean isValid()` | True when there are no `ERROR`-severity messages. |
+| `boolean hasWarnings()` | |
+| `List<ValidationMessage> getMessages()` | All diagnostics, in order. |
+| `List<ValidationMessage> getErrors()` | |
+| `List<ValidationMessage> getWarnings()` | |
+
+### `ValidationMessage`
+| Method | Description |
+|---|---|
+| `Severity getSeverity()` | `ERROR` or `WARNING`. |
+| `String getCode()` | Stable machine-readable code (e.g. `FIELD_COUNT_MISMATCH`). |
+| `String getMessage()` | Human-readable detail. |
+| `int getLine()` | 1-based source line, or `0` when not tied to a line. |
+
+### `Severity`
+Enum: `ERROR`, `WARNING`.
+
+#### Common diagnostic codes
+`NO_SCHEMA`, `EMPTY_SCHEMA`, `NO_DATA`, `STRAY_LINE`, `TAB_INDENT`,
+`UNEXPECTED_SCHEMA_LINE`, `FIELD_LIST_WITHOUT_OWNER`, `DUPLICATE_FIELD_LIST`,
+`DUPLICATE_NODE`, `EMPTY_NODE_NAME`, `UNCLOSED_FIELD_LIST`,
+`UNEXPECTED_DATA_LINE`, `ROW_WITHOUT_OWNER`, `ROW_ON_CONTAINER`,
+`CHILD_IN_COLLECTION`, `UNKNOWN_NODE`, `MULTIPLE_ROWS_FOR_OBJECT`,
+`MISSING_SCHEMA_FIELDS`, `FIELD_COUNT_MISMATCH`,
+`RECORD_OUTSIDE_DATA`, `IMPLICIT_RECORD`, `ATTRIBUTE_WITHOUT_VALUE`,
+`MASTERS_BEFORE_SCHEMA`, `UNKNOWN_MASTER_TYPE`, `ROW_WITHOUT_MASTER_TYPE`,
+`UNEXPECTED_MASTERS_LINE`,
+`UNEXPECTED_METADATA_LINE`, `EMPTY_METADATA_KEY`, `METADATA_AFTER_SCHEMA`,
+`DUPLICATE_SCHEMA_ID`, `UNKNOWN_SCHEMA_ID`,
+`UNCLOSED_TEXT_BLOCK`, `TEXT_BLOCK_WITHOUT_OWNER`,
+`UNSUPPORTED_MAJOR_VERSION`, `HIGHER_MINOR_VERSION`.
+
+---
+
+## 10. Writer customization
+
+### `IcfWriter`
+| Method | Description |
+|---|---|
+| `new IcfWriter()` / `new IcfWriter(WriterOptions options)` | |
+| `String writeToString(IcfDocument document)` | |
+| `String writeToString(IcfNode data)` | Infers a schema if needed. |
+| `void write(IcfDocument document, Appendable out)` | |
+| `void write(IcfNode data, Appendable out)` | |
+
+### `WriterOptions` (fluent setters return `this`)
+| Method | Description |
+|---|---|
+| `static WriterOptions defaults()` | |
+| `int getIndentWidth()` / `WriterOptions indentWidth(int)` | Default `2`. |
+| `String getNewline()` / `WriterOptions newline(String)` | Default `"\n"`. |
+| `String getScalarArrayField()` / `WriterOptions scalarArrayField(String)` | Synthesized field name for collections whose elements are scalars (ICF has no scalar arrays). Default `"value"`. |
+| `boolean isTextBlocksEnabled()` / `WriterOptions textBlocksEnabled(boolean)` | When `true` (default), single-value rows whose value contains a newline are emitted as preformatted text blocks (`<<TAG ... TAG>>`, spec §18) instead of `=`-rows with escaped `\n`. |
+| `String getTextBlockTag()` / `WriterOptions textBlockTag(String)` | Tag identifier used in emitted text blocks. Default `"TEXT"`. If the value already contains a matching `TAG>>` line, the writer falls back to the escaped-`\n` form to avoid collision. |
+| `boolean isComputeChecksumEnabled()` / `WriterOptions computeChecksum(boolean)` | When `true` (default `false`), the writer computes and emits a fresh `@checksum` over the canonical content (spec §19), using the document's `@hashmethod`, replacing any stored value. When the method is unregistered, no checksum is emitted. |
+
+### `SchemaInference`
+| Method | Description |
+|---|---|
+| `new SchemaInference(String scalarArrayField)` | |
+| `IcfSchema infer(IcfNode recordRoot)` | Throws `IcfWriteException` on shapes ICF can't represent (e.g. an object mixing scalar fields with child objects/arrays). |
+
+### `IcxGenerator`
+| Method | Description |
+|---|---|
+| `new IcxGenerator()` | Stateless; safe to share. |
+| `IcfDocument generate(IcfDocument source)` | Builds an ICX `IcfDocument` with empty positional fields. |
+| `IcfDocument generate(IcfDocument source, String sourceFileName)` | Adds `@source <filename>` to the ICX metadata. |
+| `IcfDocument generate(IcfDocument source, String sourceFileName, String sourceText)` | Re-scans `sourceText` to populate `Line`, `Offset`, `Size`, and SHA-256 `Checksum` on every record-index row. |
+
+Master indexes mirror the source's master types one-for-one. Record indexes are grouped by record type, picked in this order: the `schema=` record attribute (spec §11 multi-schema), then the legacy `type=` attribute, then the first top-level node name, then `"record"`. Each row carries the six fields in `INDEX_FIELDS`: `RecordID, UUID, Line, Offset, Size, Checksum`.
+
+Schema shape of generated ICX: all types (masters and record types alike) are emitted as top-level collections in a single anonymous schema, matching the new ICX style (spec §20). Master rows are written with the `-` prefix.
+
+Checksum metadata (ICX spec §4): the generator emits `@hashmethod`, reusing the source ICF's `@hashmethod` when present and otherwise defaulting to `sha256`. When the source ICF declares a `@checksum`, that value is copied to the ICX's `@sourcechecksum`; otherwise `@sourcechecksum` is computed over the source's canonical content (the `@schema`/`@masters`/`@data` sections of the re-serialized document, ICF spec §19). When the literal source text is supplied to `generate(...,sourceText)`, `@sourcefilechecksum` is computed over the whole file, and each record-index `Checksum` is computed over the record body — all using the chosen `@hashmethod`. If the method is unregistered (e.g. reserved `crc32c`/`xxh3` without a provider), these computed fields are left empty. The ICX's own `@checksum` is populated at serialization time, not here: write the generated ICX with `new IcfWriter(WriterOptions.defaults().computeChecksum(true))` to emit it.
+
+Constants: `static List<String> INDEX_FIELDS`, `static String SCHEMA_ATTRIBUTE` (`"schema"`), `static String RECORD_TYPE_ATTRIBUTE` (`"type"`), `static String DEFAULT_ICX_VERSION` (`"1.0"`).
+
+### `Checksums` (`org.icformat.icfj.checksum`)
+Computes self-describing checksum strings (`"<method>:<hex>"`) honoring `@hashmethod`, backed by a process-wide, thread-safe **registry** of hash methods. `sha256`, `md5`, and `crc32` are registered out of the box (JDK-only); applications register more — including the reserved `crc32c`/`xxh3` names or custom methods — via `register`.
+
+| Member | Description |
+|---|---|
+| `static void register(String method, HashFunction function)` | Registers (or replaces) a method; name matched case-insensitively. Throws `IllegalArgumentException` on a blank name or null function. |
+| `static boolean unregister(String method)` | Removes a registered method; returns whether one was removed. |
+| `static Set<String> supportedMethods()` | The currently registered (computable) method names, sorted, unmodifiable. |
+| `static boolean isSupported(String method)` | True when `method` is registered (and thus computable). |
+| `static boolean isRecognized(String method)` | True when `method` is registered **or** a reserved spec name (`crc32c`, `xxh3`). |
+| `static String compute(String method, byte[] data)` | Computes `"<method>:<hex>"` over all bytes. Throws `IllegalArgumentException` when `method` is not registered. |
+| `static String compute(String method, byte[] data, int offset, int length)` | As above, over a byte range. |
+
+`HashFunction` (functional interface): `byte[] digest(byte[] data, int offset, int length)` — returns the raw digest bytes; `Checksums` hex-encodes them and prepends the method name.
+
+Constants: `SHA256`/`MD5`/`CRC32` (registered by default), `CRC32C`/`XXH3` (reserved, not registered by default), `Set<String> BUILT_IN`, `Set<String> RESERVED`.
+
+```java
+Checksums.register("crc32c", (data, off, len) -> myCrc32c(data, off, len)); // returns digest bytes
+Checksums.compute("crc32c", payload); // -> "crc32c:...."  (and IcxGenerator now computes it too)
+```
+
+---
+
+## 11. Lower-level parser API
+
+### `IcfParser`
+| Method | Description |
+|---|---|
+| `ParseResult parse(String text)` | Resilient: always returns a best-effort document plus every diagnostic. Stateless / thread-safe. Strips a leading UTF-8 BOM (spec §24). |
+| `static int SUPPORTED_MAJOR_VERSION` / `SUPPORTED_MINOR_VERSION` | Highest ICF spec version this parser implements (currently `1.0`). Higher major triggers `UNSUPPORTED_MAJOR_VERSION` error; higher minor triggers `HIGHER_MINOR_VERSION` warning (spec §23). |
+
+### `ParseResult`
+| Method | Description |
+|---|---|
+| `IcfDocument getDocument()` | |
+| `List<ValidationMessage> getMessages()` | |
+
+### `IcfValidator`
+| Method | Description |
+|---|---|
+| `ValidationResult validate(String text)` | |
+
+### `IcfEscaper` (static helpers)
+| Method | Description |
+|---|---|
+| `List<String> splitAndUnescape(String raw, char delimiter, char escape)` | Splits on unescaped delimiters and unescapes each cell. |
+| `List<String> splitRaw(String raw, char delimiter, char escape)` | Splits only; cells retain escape sequences. |
+| `String unescape(String field, char escape)` | Resolves `\n \t \r` and `\<char>` sequences. |
+| `String escape(String value, char delimiter, char escape)` | Conservative escape (names / field lists): includes `[ ] : = @ #`. |
+| `String escapeValue(String value, char delimiter, char escape)` | Minimal escape for row values: only delimiter, escape char, and `\n \t \r`. |
+| `String escapeAttribute(String value, char escape)` | For `@record` attribute values: escapes whitespace and the escape char. |
+
+---
+
+## 12. Exceptions
+
+All unchecked.
+
+| Class | Thrown when |
+|---|---|
+| `IcfException` (base) | — |
+| `IcfParseException extends IcfException` | `Icf.parse(...)` is called on text with error-level diagnostics. Carries `getMessages()`. |
+| `IcfWriteException extends IcfException` | The writer is given a structure ICF cannot represent (e.g. an object mixing scalar and container fields, a mixed-type collection, or a row whose value is itself a container). |
+
+---
+
+## ICF semantics worth knowing
+
+- **Untyped values.** ICF v1 stores everything as text. `put("qty", 100L)` becomes the string `"100"`. Parsed numbers are also strings.
+- **`null` vs empty.** A bare `null` literal in a row becomes `IcfNull`; an empty cell becomes an `IcfString("")`. They are distinct.
+- **Escaping is context-sensitive.** Inside a row value, only the delimiter, escape char, and `\n \t \r` are escaped &mdash; so `Vendor:VEN001` and `vendor@example.com` round-trip verbatim. Names and field-list entries get the conservative escape (`[ ] : = @ #` too). Record attribute values escape whitespace via `\<space>`. The parser reverses all three. See the three `IcfEscaper` methods.
+- **Collections.** `Name[]:` in the schema → `IcfArray` of `IcfObject` rows. There is no scalar array in ICF — scalar arrays you build are written using a synthesized single field (see `WriterOptions.scalarArrayField`).
+- **Mixed objects.** An object cannot hold both scalar fields and child objects/arrays at the same level; the writer rejects this with `IcfWriteException`. Wrap the scalar fields in their own child object.
+- **Record attributes** (spec §11) — `@record id=D001 note=South\ Zone`. Values may contain escaped whitespace via the configured escape character; the parser unescapes, the writer re-escapes. Reserved names: `id`, `uuid`, `created`, `modified`, `revision`, `schema`.
+- **`@metadata` section** (spec §5) — optional, appears before the first `@schema`. Holds arbitrary user `key: value` entries (note: colon syntax, not the `@key value` directive form). Accessed via `IcfMetadata.userMetadataAsMap()` and friends; does not participate in schema validation.
+- **Multiple schemas** (spec §7) — `@schema id=Invoice`, `@schema id=Vendor`. Records pick one via `@record schema=Invoice id=…`; records without `schema=` use the document's default schema (the anonymous one, else the first declared).
+- **Preformatted text blocks** (spec §18) — `<<TAG` opens a verbatim block ending at `TAG>>` at the same indent. Reserved characters (`@`, `#`, `:`, `,`, …) carry no special meaning inside. Tags are case-sensitive and must be alone on their lines. A block stands in for a leaf node's `= row` and produces a single value (filling the leaf's only field, or `field1` if the schema declares none). The parser strips the opening tag's indentation prefix from each content line so values round-trip cleanly; the writer auto-emits text blocks for single-value rows whose value contains newlines (controlled by `WriterOptions.textBlocksEnabled` / `textBlockTag`).
+- **Master data** (spec §13) — appears between schemas and `@data`. Two styles both work: the legacy `masters:` container inside any schema, or the new style (spec §20) where master types are declared as top-level collections inside their own `@schema id=Masters` block. The data section is flat: `Type:` followed by rows. Master references in values follow `Type:Id` (e.g. `Vendor:VEN001`) and stay as plain strings — `IcfMasters.resolveReference(...)` resolves them on demand.
+- **Row markers** (spec §9) — `=` for **single-row objects**, `-` for **collection rows**. The parser accepts either in any data context; the writer picks the right marker from the schema's `isCollection()` flag for that node. Single-object master types (declared `Name:`) emit `=` rows; collection master types (`Name[]:`) emit `-` rows.
+- **Compact Object Syntax** (spec §12) — `Vendor:VEN001, ABC Traders, Coimbatore` is equivalent to `Vendor:` followed by `= VEN001, ABC Traders, Coimbatore`. There must be no whitespace before the colon; the name (or the part before the first unescaped `:`) must contain no spaces or tabs. Works on both leaf object and collection schemas; for collections it appends one element.
+- **UTF-8 BOM** (spec §24) — a leading U+FEFF is silently stripped from the input.
+- **Version compatibility** (spec §23) — the parser supports up to ICF `1.0`. Higher major versions raise `UNSUPPORTED_MAJOR_VERSION` (error); higher minor versions raise `HIGHER_MINOR_VERSION` (warning) and parsing continues.
+- **ICX shared `index[]:` schema** (ICX spec §5) — when a `@masters` or `@data` type isn't declared in the schema, the parser falls back to a top-level `index` / `index[]` declaration and reuses its fields. Lets externally-produced ICX files with the preferred shared-schema layout parse without explicit per-type schemas.
+- **`@kind` directive** — `@kind icf` or `@kind icx` identifies the file's format. The writer always emits `@kind` as the **first** directive (defaulting to `"icf"` when the document carries no kind). `IcxGenerator` sets `@kind icx` automatically. Duplicate emission is avoided when the source already declared one.
+- **`@records` directive** — total record count. The writer auto-computes and emits the directive from `document.getRecords().size()`, except when the metadata carries an explicit `@records` value (in which case that value is honored — this is how `IcxGenerator` declares total index entries, since the ICX document is a single ICF record). Accessed via `IcfMetadata.getRecords()` / `getRecordsAsInt()`.

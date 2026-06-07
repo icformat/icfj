@@ -1,0 +1,54 @@
+@version 1.0
+@encoding utf-8
+@delimiter comma
+@escape backslash
+
+@metadata
+
+title: DMS Export
+description: Mixed document export from Docuventa DMS
+creator: Administrator
+
+@schema id=Masters
+
+Vendor[]:
+  [VendorID, Phone, Email]
+
+Project[]:
+  [ProjectID, Location, Party]
+
+@schema id=Invoice
+
+folderdata:
+  [folderid, documentid]
+
+documentindex:
+  [InvoiceNo, InvoiceDate, VendorRef, ProjectRef]
+
+@masters
+
+Vendor:
+  - VEN100, 9876543210, vendor@example.com
+  - VEN501, 9988776655, vendor3@example.com
+
+Project:
+  - PRJ001, Coimbatore, ABC Constructions
+  - PRJ005, Tiruppur, Delta Infra
+
+@data
+
+@record schema=Invoice id=DOC1001
+
+folderdata:
+  = F001, DOC1001
+
+documentindex:
+  = INV-2026-001, 2026-05-01, Vendor:VEN100, Project:PRJ001
+
+@record schema=Invoice id=DOC2001
+
+folderdata:
+  = F002, DOC2001
+
+documentindex:
+  = INV-2026-002, 2026-05-10, Vendor:VEN501, Project:PRJ005

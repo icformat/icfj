@@ -1,0 +1,38 @@
+@version 1.0
+@encoding utf-8
+@delimiter comma
+@escape backslash
+
+@schema
+
+masters:
+
+  Vendor:
+    [VendorID, Name, Phone]
+
+  Project:
+    [ProjectID, Location, Party]
+
+Invoice:
+  [InvoiceNo, VendorID, ProjectID]
+
+@masters
+
+Vendor:
+  = VEN001, ABC Traders, 9876543210
+  = VEN002, XYZ Suppliers, 9988776655
+
+Project:
+  = PRJ001, Coimbatore, ABC Constructions
+
+@data
+
+@record id=INV001
+
+Invoice:
+  = INV001, Vendor:VEN001, Project:PRJ001
+
+@record id=INV002 note=South\ Zone
+
+Invoice:
+  = INV002, Vendor:VEN002, Project:PRJ001

@@ -1,0 +1,52 @@
+@version 1.0
+@delimiter comma
+@escape backslash
+
+@schema
+
+OCRText:
+  [Text]
+
+Configuration:
+  [Body]
+
+EmailBody:
+  [Body]
+
+@data
+
+@record id=DOC1
+
+OCRText:
+
+  <<TEXT
+  Invoice No: INV-2026-001
+
+  Vendor: ABC Traders, South Zone
+
+  @record
+  Vendor:VEN100
+  # Comment
+
+  These are treated as ordinary text.
+  TEXT>>
+
+Configuration:
+
+  <<JSON
+  {
+    "host": "localhost",
+    "port": 5432
+  }
+  JSON>>
+
+EmailBody:
+
+  <<HTML
+  <html>
+    <body>
+      <h1>Invoice</h1>
+      <p>Total Amount: Rs. 84,500</p>
+    </body>
+  </html>
+  HTML>>

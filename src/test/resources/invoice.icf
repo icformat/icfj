@@ -1,0 +1,70 @@
+@version 1.0
+@encoding utf-8
+@delimiter comma
+@escape backslash
+
+@schema
+
+dmsdata:
+  [folderid, documentid]
+
+filedata:
+  [filename, extension, filesize, filehash]
+
+indexdata:
+
+  masterindex:
+    [Project, Vendor]
+
+    Project:
+      [ProjectID, Location, Party]
+
+    Vendor:
+      [VendorID, Phone, Email]
+
+  documentindex:
+    [InvoiceNo, InvoiceDate, Delivery, Payment]
+
+  lineindex:
+    [BillItems, GSTDetails]
+
+    BillItems[]:
+      [SNo, Item, Quantity, Units, Rate, Discount, Amount]
+
+    GSTDetails[]:
+      [SNo, GSTType, GSTRate, GSTAmount]
+
+
+@data
+
+
+@record
+
+dmsdata:
+  = F001, DOC1001
+
+filedata:
+  = invoice_apr, pdf, 245120, SHA256_A1B2C3
+
+indexdata:
+
+  masterindex:
+
+    Project:
+      = PRJ001, Coimbatore, ABC Constructions
+
+    Vendor:
+      = VEN100, 9876543210, vendor@example.com
+
+  documentindex:
+    = INV-2026-001, 2026-05-01, Immediate, 30 Days
+
+  lineindex:
+
+    BillItems:
+      = 1, Cement, 100, Bags, 420, 0, 42000
+      = 2, Steel Rod, 50, Nos, 850, 0, 42500
+
+    GSTDetails:
+      = 1, IGST, 18, 7650
+      = 2, IGST, 12, 5040
