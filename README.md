@@ -2,8 +2,10 @@
 
 **A zero-dependency Java library to parse, validate, build, write, and convert Indent Comma Format (ICF) files** — and to generate their ICX companion indexes.
 
+[![Maven Central](https://img.shields.io/maven-central/v/org.icformat/icfj.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/org.icformat/icfj)
 [![Java 11+](https://img.shields.io/badge/Java-11%2B-blue.svg)](#requirements)
 [![No runtime dependencies](https://img.shields.io/badge/runtime%20deps-none-brightgreen.svg)](#design)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > Indent Comma Format (ICF) is a compact, schema-driven, human-readable hierarchical data format — the compactness of CSV, the readability of YAML, and the hierarchy of JSON/XML, with line-oriented streaming. See the format specification at **[icformat.org](https://icformat.org)**.
 
@@ -48,30 +50,31 @@ Invoice:
 - **JDK 11+** (the build targets Java 11 bytecode; developed/tested on Temurin 21).
 - **Maven 3.9+**.
 
-## Build & install
+## Installation
 
-The library isn't published to Maven Central yet — build and install it to your local repository:
-
-```bash
-mvn clean install
-```
-
-Then depend on it:
+icfj is published on **Maven Central** — just add the dependency:
 
 ```xml
 <dependency>
     <groupId>org.icformat</groupId>
     <artifactId>icfj</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
 </dependency>
 ```
 
-Common build commands:
+Gradle:
+
+```groovy
+implementation 'org.icformat:icfj:1.0.0'
+```
+
+### Build from source
 
 ```bash
+mvn clean install                       # build + install to your local repository
 mvn test                                # compile + run all tests
 mvn -Dtest=IcfWriterTest test           # a single test class
-mvn package                             # build the jar
+mvn package                             # build the jar only
 ```
 
 ## Quick start
