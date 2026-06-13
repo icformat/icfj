@@ -57,7 +57,7 @@ Static methods that cover the whole lifecycle.
 ### Write
 | Method | Description |
 |---|---|
-| `String write(IcfDocument document)` | Faithful — uses the document's own metadata and schema. `parse → write → parse` round-trips. |
+| `String write(IcfDocument document)` | Faithful — uses the document's own metadata and schema. `parse → write → parse` round-trips. Throws `IcfWriteException` when a record's shape doesn't match the schema's declared kind (collection node receives non-array data, container node receives non-object data, or a row value is non-scalar). |
 | `String write(IcfNode data)` | Convenience — infers a schema from a built node. Object → one record; array → many. |
 | `void write(IcfDocument document, Path path)` | Writes UTF-8 to a file. |
 | `void write(IcfNode data, Path path)` | Writes UTF-8 to a file. |
@@ -444,7 +444,7 @@ All unchecked.
 |---|---|
 | `IcfException` (base) | — |
 | `IcfParseException extends IcfException` | `Icf.parse(...)` is called on text with error-level diagnostics. Carries `getMessages()`. |
-| `IcfWriteException extends IcfException` | The writer is given a structure ICF cannot represent (e.g. an object mixing scalar and container fields, a mixed-type collection, or a row whose value is itself a container). |
+| `IcfWriteException extends IcfException` | The writer is given a structure ICF cannot represent: an object mixing scalar and container fields, a mixed-type collection, a row whose value is itself a container, **or (since 1.0.1) a record's shape disagreeing with the schema's declared kind** &mdash; a collection node receives non-array data, or a container node receives non-object data. Pre-1.0.1 the shape-mismatch case silently emitted an empty section. |
 
 ---
 

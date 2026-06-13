@@ -7,14 +7,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
 
 import org.icformat.icfj.Icf;
 import org.icformat.icfj.IcfDocument;
+import org.icformat.icfj.IcfRecord;
 import org.icformat.icfj.checksum.Checksums;
 import org.icformat.icfj.exception.IcfWriteException;
 import org.icformat.icfj.model.IcfArray;
+import org.icformat.icfj.model.IcfMetadata;
 import org.icformat.icfj.model.IcfNode;
 import org.icformat.icfj.model.IcfObject;
+import org.icformat.icfj.model.IcfSchema;
+import org.icformat.icfj.model.SchemaNode;
 import org.junit.jupiter.api.Test;
 
 class IcfWriterTest {
@@ -246,5 +252,80 @@ class IcfWriterTest {
         IcfWriteException ex = assertThrows(IcfWriteException.class, () -> Icf.write(root));
         assertTrue(ex.getMessage().contains("invoiceNo") || ex.getMessage().contains("scalar"),
                 () -> ex.getMessage());
+    }
+
+    // ---- shape-mismatch checks on the IcfDocument write path -----------
+
+    @Test
+    void rejectsCollectionSchemaWhenRecordProvidesAnObject() {
+        // Schema says items[] (a collection of {name, qty} rows), but the
+        // record provides an IcfObject under "items" instead of an IcfArray.
+        // Pre-fix this silently emitted "items:\n" with zero rows; now it
+        // raises so the drift surfaces immediately.
+        IcfSchema schema = new IcfSchema();
+        SchemaNode items = new SchemaNode("items", true);
+        items.setFields(Arrays.asList("name", "qty"));
+        schema.getRoot().addChild(items);
+
+        IcfObject record = IcfNode.object();
+        record.putObject("items").put("name", "Widget").put("qty", "10");
+
+        IcfDocument doc = new IcfDocument(new IcfMetadata(), schema,
+                Collections.singletonList(new IcfRecord(Collections.emptyMap(), record)));
+
+        IcfWriteException ex = assertThrows(IcfWriteException.class, () -> Icf.write(doc));
+        String msg = ex.getMessage();
+        assertTrue(msg.contains("'items'"), () -> msg);
+        assertTrue(msg.contains("collection"), () -> msg);
+        assertTrue(msg.contains("object"), () -> msg);
+    }
+
+    @Test
+    void rejectsContainerSchemaWhenRecordProvidesAnArray() {
+        // Schema says indexdata: is a container with masterindex / documentindex
+        // children; the record drops an IcfArray there. Pre-fix every child got
+        // silently skipped.
+        IcfSchema schema = new IcfSchema();
+        SchemaNode indexdata = new SchemaNode("indexdata", false);
+        SchemaNode masterindex = new SchemaNode("masterindex", false);
+        masterindex.setFields(Arrays.asList("ProjectID"));
+        indexdata.addChild(masterindex);
+        schema.getRoot().addChild(indexdata);
+
+        IcfObject record = IcfNode.object();
+        record.putArray("indexdata").addObject().put("ProjectID", "PRJ001");
+
+        IcfDocument doc = new IcfDocument(new IcfMetadata(), schema,
+                Collections.singletonList(new IcfRecord(Collections.emptyMap(), record)));
+
+        IcfWriteException ex = assertThrows(IcfWriteException.class, () -> Icf.write(doc));
+        String msg = ex.getMessage();
+        assertTrue(msg.contains("'indexdata'"), () -> msg);
+        assertTrue(msg.contains("container"), () -> msg);
+        assertTrue(msg.contains("array"), () -> msg);
+    }
+
+    @Test
+    void rejectsContainerSchemaWhenRecordProvidesAScalar() {
+        // Same container mismatch but with a scalar value — exercise the
+        // "describe the shape" branch for IcfString.
+        IcfSchema schema = new IcfSchema();
+        SchemaNode indexdata = new SchemaNode("indexdata", false);
+        SchemaNode masterindex = new SchemaNode("masterindex", false);
+        masterindex.setFields(Arrays.asList("ProjectID"));
+        indexdata.addChild(masterindex);
+        schema.getRoot().addChild(indexdata);
+
+        IcfObject record = IcfNode.object();
+        record.put("indexdata", "oops");
+
+        IcfDocument doc = new IcfDocument(new IcfMetadata(), schema,
+                Collections.singletonList(new IcfRecord(Collections.emptyMap(), record)));
+
+        IcfWriteException ex = assertThrows(IcfWriteException.class, () -> Icf.write(doc));
+        String msg = ex.getMessage();
+        assertTrue(msg.contains("'indexdata'"), () -> msg);
+        assertTrue(msg.contains("container"), () -> msg);
+        assertTrue(msg.contains("scalar"), () -> msg);
     }
 }

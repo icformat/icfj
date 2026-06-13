@@ -352,22 +352,52 @@ public final class IcfWriter {
         sb.append(escapeToken(node.getName(), delimiter, escape)).append(':').append(nl);
 
         if (node.isCollection()) {
-            if (data.isArray()) {
-                for (IcfNode element : data.elements()) {
-                    writeRow(sb, node, element, depth + 1, delimiter, escape);
-                }
+            // Schema declares this node as Name[]: — the record must provide an
+            // IcfArray of rows. Silently skipping a mismatch would emit a bare
+            // "Name:\n" header that's hard to debug; raise instead.
+            if (!data.isArray()) {
+                throw new IcfWriteException("Schema declares '" + node.getName()
+                        + "' as a collection but the record provides "
+                        + describeShape(data) + "; pass an IcfArray of rows.");
+            }
+            for (IcfNode element : data.elements()) {
+                writeRow(sb, node, element, depth + 1, delimiter, escape);
             }
         } else if (node.isLeaf()) {
             writeRow(sb, node, data, depth + 1, delimiter, escape);
         } else {
+            // Container — the record must provide an IcfObject so the child
+            // node names can be looked up. A scalar or array here can never
+            // round-trip; raise rather than dropping every child.
+            if (!data.isObject()) {
+                throw new IcfWriteException("Schema declares '" + node.getName()
+                        + "' as a container but the record provides "
+                        + describeShape(data)
+                        + "; pass an IcfObject whose fields match the container's children.");
+            }
             for (SchemaNode child : node.getChildren().values()) {
-                IcfNode childData = data.isObject() ? data.get(child.getName()) : null;
+                IcfNode childData = data.get(child.getName());
                 if (childData == null) {
                     continue;
                 }
                 sb.append(nl);
                 writeDataNode(sb, child, childData, depth + 1, delimiter, escape);
             }
+        }
+    }
+
+    /** Human-readable shape label for {@link IcfWriteException} messages. */
+    private static String describeShape(IcfNode data) {
+        if (data == null) {
+            return "no value";
+        }
+        switch (data.getType()) {
+            case OBJECT:  return "an object";
+            case ARRAY:   return "an array";
+            case STRING:  return "a scalar string";
+            case NULL:    return "a null";
+            case MISSING: return "no value";
+            default:      return "a value of type " + data.getType();
         }
     }
 

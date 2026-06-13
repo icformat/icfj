@@ -51,6 +51,7 @@ The same `[a, b, c]` syntax means "child names" in containers and "scalar field 
 Both halves enforce this:
 - Parser raises `ROW_ON_CONTAINER` if a row appears under a node with children.
 - `SchemaInference` throws `IcfWriteException` on mixed objects, with a message naming the offending node.
+- `IcfWriter.writeDataNode` throws `IcfWriteException` (since 1.0.1) when a record's shape doesn't match the schema's declared kind — a collection node receiving non-array data, or a container node receiving non-object data. Pre-1.0.1 these mismatches silently emitted a bare `Name:\n` header with no rows; the new throw surfaces stale schema/record drift instead of producing an empty section that looks like a bug.
 
 When changing parser or writer behavior, preserve this invariant or you'll break round-trips.
 
