@@ -38,8 +38,8 @@ class IcxGeneratorTest {
 
         IcfDocument icx = Icf.generateIcx(source);
 
-        // Metadata: ICX version present (spec v1.1 since icfj 1.1.0), no @source when not supplied.
-        assertEquals("1.1", icx.getMetadata().getVersion());
+        // Metadata: ICX version present (spec v1.2 since icfj 1.2.0), no @source when not supplied.
+        assertEquals("1.2", icx.getMetadata().getVersion());
         assertNull(icx.getMetadata().get("source"));
 
         // Master indexes mirror the source masters.
@@ -55,15 +55,20 @@ class IcxGeneratorTest {
         IcfSchema schema = icx.getSchema();
         assertNull(schema.getTopLevelNode(IcfMasters.MASTERS_NODE_NAME));
 
+        // The fixture's Invoice records carry Vendor:/Project: references, so the
+        // optional ICX v1.2 Tags column is harvested and appended to EVERY type.
+        java.util.List<String> expectedFields = new java.util.ArrayList<>(IcxGenerator.INDEX_FIELDS);
+        expectedFields.add(IcxGenerator.TAGS_FIELD);
+
         SchemaNode vendorType = schema.getTopLevelNode("Vendor");
         assertNotNull(vendorType);
         assertTrue(vendorType.isCollection());
-        assertEquals(IcxGenerator.INDEX_FIELDS, vendorType.getFields());
+        assertEquals(expectedFields, vendorType.getFields());
 
         SchemaNode invoiceType = schema.getTopLevelNode("Invoice");
         assertNotNull(invoiceType);
         assertTrue(invoiceType.isCollection());
-        assertEquals(IcxGenerator.INDEX_FIELDS, invoiceType.getFields());
+        assertEquals(expectedFields, invoiceType.getFields());
 
         // Records: a single synthetic record grouping index rows by type.
         assertEquals(1, icx.getRecordCount());
@@ -142,16 +147,17 @@ class IcxGeneratorTest {
     }
 
     @Test
-    void generatedIcxDeclaresVersion11AndRoundTripsDiagnosticFree() throws IOException {
-        // ICX spec v1.1 (checklist §12b): the generator declares @version 1.1 and,
+    void generatedIcxDeclaresVersion12AndRoundTripsDiagnosticFree() throws IOException {
+        // ICX spec v1.2 (checklist §12c): the generator declares @version 1.2 and,
         // because it emits per-type collections (never the reserved index[] name),
-        // its output parses back with zero diagnostics — no RESERVED_OBJECT_NAME.
+        // its output parses back with zero diagnostics — no RESERVED_OBJECT_NAME,
+        // and no version-gate warning (the ICF gate is skipped for @kind icx).
         IcfDocument icx = Icf.generateIcx(Icf.parse(sampleIcfText()), "invoice_with_masters.icf");
-        assertEquals("1.1", icx.getMetadata().getVersion());
+        assertEquals("1.2", icx.getMetadata().getVersion());
         assertEquals(IcxGenerator.DEFAULT_ICX_VERSION, icx.getMetadata().getVersion());
 
         String icxText = Icf.write(icx);
-        assertTrue(icxText.contains("@version 1.1"), () -> icxText);
+        assertTrue(icxText.contains("@version 1.2"), () -> icxText);
 
         org.icformat.icfj.validation.ValidationResult result = Icf.validate(icxText);
         assertTrue(result.getErrors().isEmpty(), () -> result.toString());

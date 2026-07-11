@@ -177,6 +177,15 @@ public final class IcfMetadata {
         return get("sourcerevision");
     }
 
+    /**
+     * ICX-only (spec v1.2 §5): the {@code @sourcebytes} directive &mdash; the
+     * UTF-8 byte length of the source ICF file, a cheap staleness check for the
+     * index's byte offsets. Raw string; {@code null} when absent.
+     */
+    public String getSourceBytes() {
+        return get("sourcebytes");
+    }
+
     /** ICX-only: the {@code @source} directive (the associated ICF file path). */
     public String getSource() {
         return get("source");

@@ -1,6 +1,6 @@
-# icfj 1.1.0 — Public API
+# icfj 1.2.0 — Public API
 
-Java library to parse, validate, build, and write **Indent Comma Format (ICF)** files, implementing **ICF specification v1.1** (`icf_language_specification_v_1.1.md`). Zero runtime dependencies; pure Core Java.
+Java library to parse, validate, build, and write **Indent Comma Format (ICF)** files, implementing **ICF specification v1.1** (`icf_language_specification_v_1.1.md`) and **ICX specification v1.2** (`icx_index_specification_v_1.2.md`). Zero runtime dependencies; pure Core Java.
 
 - **Group / Artifact:** `org.icformat:icfj`
 - **Java:** 11+
@@ -9,6 +9,17 @@ Java library to parse, validate, build, and write **Indent Comma Format (ICF)** 
 > This file is the canonical reference for the public API. It is kept in sync with the source by hand &mdash; any change that adds, renames, or removes a public method (or a public constant / constructor) must be reflected here in the same change. See `CLAUDE.md` for the maintenance rule.
 
 ---
+
+## What's new in 1.2
+
+Library 1.2.0 implements the ICX v1.2 specification and the resolved-export facade. All additive.
+
+- **ICX `Tags` / `Summary`** (ICX spec §6–§8) — `IcxGenerator` auto-harvests typed master references from every index row (master entries included — a master→master FK becomes a tag; de-duplicated, order preserving) and reads summaries from an app-supplied provider or the record's `summary=` attribute. Each optional column is appended to **every** index type's field list only when at least one row has content; other rows carry empty cells. Configure via the new `IcxOptions` (`harvestTags`, `tagProvider`, `summaryProvider`).
+- **Tag join helpers** — `IcxGenerator.joinTags(...)` / `splitTags(...)`: tags join with `+`; a literal `+` or the escape char inside a tag is escaped (default `\`). Multi-tag cells are validated per joined tag by the parser's referential-integrity pass (ICX §7).
+- **`@sourcebytes`** (ICX spec §5) — emitted by `generateIcx(..., sourceText)`: the UTF-8 byte length of the source text, a cheap staleness check. Typed getter `IcfMetadata.getSourceBytes()`.
+- **ICX version-gate exemption** (ICX spec §14) — an ICX document's `@version` is the ICX spec version, so the ICF `@version` gate is skipped entirely for `@kind icx` documents (regardless of directive order). `@kind icf` behavior is unchanged.
+- **Resolved export** — `Icf.writeResolved(document)` (+ `Path` overload) writes the document with Phase-5 resolution baked in: records (and master rows) replaced by resolved deep copies, schema field lists extended with the `!defaults` keys **and the observed override keys** not already declared (order: declared fields, then defaults-only keys, then override-only keys, collected from every record and master row bound to the node), and **all annotations dropped** from the output. The input document is never mutated. New `IcfObject.clearRowAnnotations()` supports this.
+- `IcxGenerator.DEFAULT_ICX_VERSION` is now `"1.2"`.
 
 ## What's new in 1.1
 
@@ -85,13 +96,16 @@ Static methods that cover the whole lifecycle.
 | `String writeWithChecksum(IcfNode data)` | Like `write(IcfNode)`, but also emits a computed `@checksum`. |
 | `void writeWithChecksum(IcfDocument document, Path path)` | Writes UTF-8 to a file, with a computed `@checksum`. |
 | `void writeWithChecksum(IcfNode data, Path path)` | Writes UTF-8 to a file, with a computed `@checksum`. |
+| `String writeResolved(IcfDocument document)` | Since 1.2.0. Writes with Phase-5 resolution **baked in**: records and master rows replaced by resolved deep copies (`!defaults` + `!overrides` applied), schema field lists extended with the `!defaults` keys and the **observed override keys** (declared fields, then defaults-only, then override-only), all annotations dropped from the output. Input never mutated. |
+| `void writeResolved(IcfDocument document, Path path)` | Writes the resolved form as UTF-8 to a file. |
 
 ### Generate ICX (companion index)
 | Method | Description |
 |---|---|
 | `IcfDocument generateIcx(IcfDocument source)` | Builds the ICX index as an `IcfDocument`. Serialize with `write(...)` to produce `.icx` text. Positional fields are empty. |
 | `IcfDocument generateIcx(IcfDocument source, String sourceFileName)` | Also emits `@source <filename>`. |
-| `IcfDocument generateIcx(IcfDocument source, String sourceFileName, String sourceText)` | Re-scans `sourceText` to populate `Line`, `Offset`, `Size`, and SHA-256 `Checksum` for every record. |
+| `IcfDocument generateIcx(IcfDocument source, String sourceFileName, String sourceText)` | Re-scans `sourceText` to populate `Line`, `Offset`, `Size`, and per-record `Checksum`; also emits `@sourcebytes` (ICX v1.2 §5). |
+| `IcfDocument generateIcx(IcfDocument source, String sourceFileName, String sourceText, IcxOptions options)` | Since 1.2.0: explicit `IcxOptions` for the ICX v1.2 `Tags`/`Summary` features. |
 
 ---
 
@@ -177,6 +191,7 @@ A data row (`IcfObject`) may carry row annotations, e.g. `!overrides`. Lazily st
 | `Map<String, List<String>> getRowAnnotations()` | Annotation name (no leading `!`) → raw entry strings, in order. Empty map when absent. Unmodifiable. |
 | `void addRowAnnotationEntry(String name, String entry)` | Appends one raw entry, creating the annotation if absent. |
 | `List<String> declareRowAnnotation(String name)` | Ensures the annotation exists (possibly entry-less) and returns its live list. |
+| `void clearRowAnnotations()` | Removes every row annotation (used by the resolved export, which bakes them into plain values). |
 | `Map<String,String> getOverrides()` | The `!overrides` entries parsed as `field → value` from their `k=v` form. Ordered; empty when absent. |
 | `static String ANNOTATION_OVERRIDES` | `"overrides"`. |
 
@@ -351,6 +366,7 @@ Backed by an ordered map of `name → value` (no leading `@`). Section markers (
 | `String getSourceRevision()` | ICX-only: the `@sourcerevision` directive (the ICF revision the index was built from, ICX spec §4). |
 | `String getSourceChecksum()` | ICX-only: the `@sourcechecksum` directive (ICF content checksum, excluding metadata; mirrors the ICF's `@checksum`). |
 | `String getSourceFileChecksum()` | ICX-only: the `@sourcefilechecksum` directive (full-file ICF checksum, including metadata). |
+| `String getSourceBytes()` | ICX-only (v1.2 §5): the `@sourcebytes` directive — UTF-8 byte length of the source ICF file (staleness check). Raw string; `null` when absent. |
 | `char getDelimiterChar()` | Resolves `@delimiter` (`comma`, `tab`, `semicolon`, `pipe`, `space`, or a single char). Defaults to `,`. |
 | `char getEscapeChar()` | Resolves `@escape` (`backslash` or a single char). Defaults to `\\`. |
 | `static char resolveDelimiter(String)` / `resolveEscape(String)` | Standalone resolvers. |
@@ -454,7 +470,10 @@ A failed annotation opener (`ANNOTATION_WITHOUT_OWNER` / `ROW_ANNOTATION_WITHOUT
 | `new IcxGenerator()` | Stateless; safe to share. |
 | `IcfDocument generate(IcfDocument source)` | Builds an ICX `IcfDocument` with empty positional fields. |
 | `IcfDocument generate(IcfDocument source, String sourceFileName)` | Adds `@source <filename>` to the ICX metadata. |
-| `IcfDocument generate(IcfDocument source, String sourceFileName, String sourceText)` | Re-scans `sourceText` to populate `Line`, `Offset`, `Size`, and SHA-256 `Checksum` on every record-index row. |
+| `IcfDocument generate(IcfDocument source, String sourceFileName, String sourceText)` | Re-scans `sourceText` to populate `Line`, `Offset`, `Size`, and per-record `Checksum`; also emits `@sourcebytes`. |
+| `IcfDocument generate(IcfDocument source, String sourceFileName, String sourceText, IcxOptions options)` | Since 1.2.0: explicit ICX v1.2 `Tags`/`Summary` options (`null` = defaults). |
+| `static String joinTags(List<String> tags)` / `joinTags(List<String>, char escapeChar)` | Joins tags into a `Tags` cell (ICX v1.2 §7): `+`-joined; a literal `+` or the escape char inside a tag is escaped. Default escape `\`. |
+| `static List<String> splitTags(String cell)` / `splitTags(String, char escapeChar)` | Inverse of `joinTags`; `""` → empty list. |
 
 Master indexes mirror the source's master types one-for-one. Record indexes are grouped by record type, picked in this order: the `schema=` record attribute (spec §11 multi-schema), then the legacy `type=` attribute, then the first top-level node name, then `"record"`. Each row carries the six fields in `INDEX_FIELDS`: `RecordID, UUID, Line, Offset, Size, Checksum`.
 
@@ -462,7 +481,17 @@ Schema shape of generated ICX: all types (masters and record types alike) are em
 
 Checksum metadata (ICX spec §4): the generator emits `@hashmethod`, reusing the source ICF's `@hashmethod` when present and otherwise defaulting to `sha256`. When the source ICF declares a `@checksum`, that value is copied to the ICX's `@sourcechecksum`; otherwise `@sourcechecksum` is computed over the source's canonical content (the `@schema`/`@masters`/`@data` sections of the re-serialized document, ICF spec §19). When the literal source text is supplied to `generate(...,sourceText)`, `@sourcefilechecksum` is computed over the whole file, and each record-index `Checksum` is computed over the record body — all using the chosen `@hashmethod`. If the method is unregistered (e.g. reserved `crc32c`/`xxh3` without a provider), these computed fields are left empty. The ICX's own `@checksum` is populated at serialization time, not here: write the generated ICX with `new IcfWriter(WriterOptions.defaults().computeChecksum(true))` to emit it.
 
-Constants: `static List<String> INDEX_FIELDS`, `static String SCHEMA_ATTRIBUTE` (`"schema"`), `static String RECORD_TYPE_ATTRIBUTE` (`"type"`), `static String DEFAULT_ICX_VERSION` (`"1.1"` — the ICX spec version declared on generated documents).
+Constants: `static List<String> INDEX_FIELDS`, `static String SCHEMA_ATTRIBUTE` (`"schema"`), `static String RECORD_TYPE_ATTRIBUTE` (`"type"`), `static String DEFAULT_ICX_VERSION` (`"1.2"` — the ICX spec version declared on generated documents), `static String TAGS_FIELD` (`"Tags"`), `static String SUMMARY_FIELD` (`"Summary"`), `static String SUMMARY_ATTRIBUTE` (`"summary"`).
+
+**Tags & summaries (ICX v1.2 §7–§8).** The generator harvests every field value shaped `Type:Id` whose type is a declared master type of the **source** document as a tag — for record rows (whole record body) and master rows alike (a master→master FK becomes a tag); de-duplicated, order preserving. `Summary` comes from the `IcxOptions.summaryProvider` when it returns non-null, else the record's `summary=` attribute (master entries always empty). Each optional column is appended to every index type's field list only when at least one row in the document has content; all rows then carry a (possibly empty) cell. Sources with no references and no summaries keep the plain six-field layout.
+
+### `IcxOptions` (fluent setters return `this`)
+| Method | Description |
+|---|---|
+| `static IcxOptions defaults()` | |
+| `boolean isHarvestTagsEnabled()` / `IcxOptions harvestTags(boolean)` | Harvest typed master references as `Tags` (default `true`). |
+| `Function<IcfRecord,String> getSummaryProvider()` / `IcxOptions summaryProvider(...)` | Supplies the `Summary` for a record; non-null result wins over the `summary=` attribute. `@data` records only. |
+| `Function<IcfRecord,List<String>> getTagProvider()` / `IcxOptions tagProvider(...)` | Supplies additional application tags, appended after the harvested ones (de-duplicated). `@data` records only. |
 
 ### `Checksums` (`org.icformat.icfj.checksum`)
 Computes self-describing checksum strings (`"<method>:<hex>"`) honoring `@hashmethod`, backed by a process-wide, thread-safe **registry** of hash methods. `sha256`, `md5`, and `crc32` are registered out of the box (JDK-only); applications register more — including the reserved `crc32c`/`xxh3` names or custom methods — via `register`.
@@ -546,13 +575,14 @@ All unchecked.
 - **Row markers** (spec §9) — `=` for **single-row objects**, `-` for **collection rows**. The parser accepts either in any data context; the writer picks the right marker from the schema's `isCollection()` flag for that node. Single-object master types (declared `Name:`) emit `=` rows; collection master types (`Name[]:`) emit `-` rows.
 - **Compact Object Syntax** (spec §12) — `Vendor:VEN001, ABC Traders, Coimbatore` is equivalent to `Vendor:` followed by `= VEN001, ABC Traders, Coimbatore`. There must be no whitespace before the colon; the name (or the part before the first unescaped `:`) must contain no spaces or tabs. Works on both leaf object and collection schemas; for collections it appends one element.
 - **UTF-8 BOM** — a leading U+FEFF is silently stripped from the input.
-- **Version compatibility** (spec §74) — the parser supports up to ICF `1.1`. Higher major versions raise `UNSUPPORTED_MAJOR_VERSION` (error); higher minor versions raise `HIGHER_MINOR_VERSION` (warning) and parsing continues. When round-tripping a parsed document the writer keeps the document's own `@version` verbatim; the default header for programmatically built nodes declares `@version 1.1`.
+- **Version compatibility** (spec §74) — the parser supports up to ICF `1.1`. Higher major versions raise `UNSUPPORTED_MAJOR_VERSION` (error); higher minor versions raise `HIGHER_MINOR_VERSION` (warning) and parsing continues. **Exception (ICX 1.2 §14):** the gate is skipped entirely for `@kind icx` documents — their `@version` is the ICX spec version, not the ICF language version. When round-tripping a parsed document the writer keeps the document's own `@version` verbatim; the default header for programmatically built nodes declares `@version 1.1`.
 - **Schema annotations** (spec §25–§32, since 1.1) — `!name:` lines inside `@schema` attach to the immediately enclosing object, after its field list and before its children. Entries follow on `=` rows (with multiline continuation and comma splitting) or inline after the colon (`!indexes: empid` compact form). Repeated blocks of the same name merge. The writer re-emits them (field list → annotations → children); round-trips preserve all annotations.
 - **Row annotations** (spec §46–§47, since 1.1) — `!overrides:` (or a namespaced name) in `@data`/`@masters` binds to the immediately preceding row (`-`/`=` row, compact object, or text block). Entries are `k=v` assignments; the writer re-emits them right after their row.
 - **Primary objects** (spec §39/§45, since 1.1) — `@record ... primary=employee,designation` marks record-local master objects. References resolve primary-first, then global masters (`IcfDocument.resolveReference(record, ref)`); the parser's referential-integrity pass is record-aware: a primary-typed reference that resolves locally suppresses the master check; one that resolves nowhere warns `UNRESOLVED_PRIMARY_REFERENCE`.
 - **Multiline value rows** (spec §59–§60, since 1.1) — a `=`/`-` row, compact object, or annotation entry row whose content ends with a trailing unescaped delimiter becomes *pending*. A line is a continuation segment only when **both** hold: it is indented **strictly deeper** than the line that started the row (spec §59: continuation lines align beneath the first value), and it is **not structural** (does not start with `@`, `=`, `-`, `!`, `[`, `<<`, and does not end with an unescaped `:`). Any other line closes the pending row (no diagnostic) and is processed normally — so v1.0 documents with trailing empty cells keep their exact meaning. Blank lines inside a pending row are skipped; the first continuation line not ending with a trailing delimiter is the final segment. The writer always emits single-line rows (a permitted normalization, spec §61). This combined rule is uniform across icfj, icfpy and icf.js.
 - **Constraint validation** (spec §29/§65, since 1.1) — `!constraints` entries have the form `field:keyword`. `required` (present, non-empty) and `unique` (no duplicates; absent/empty/null skipped) are validated over every row bound to the schema node across the whole document — masters rows of the matching type plus every record's rows. All constraint diagnostics are warnings; a document never becomes invalid through constraints.
 - **Reserved object names** (ICF spec §9 / ICX spec §4, since 1.1) — naming a schema object/collection after a reserved directive (`kind`, `version`, ..., `record`; exact lowercase match) warns `RESERVED_OBJECT_NAME` in **every** document kind. The legacy ICF `masters:` container and ICX 1.0's shared `index[]` structure both trigger the (non-fatal) warning but parse exactly as before; ICX 1.1 renames the shared structure to `recordindex[]`.
+- **ICX `Tags` cells and referential integrity** (ICX 1.2 §7) — a `Tags` cell joins typed references with `+` (`Vendor:V001+Project:P001`). The value is resolved **whole first** (a master ID may itself contain `+`); when the whole fails to resolve — or its prefix is not a declared type at all (`X:1+Vendor:V9`) — and it contains an unescaped `+`, the integrity pass validates each joined tag individually (bare keyword tags are skipped), so tagged ICX documents round-trip diagnostic-free. Applies in every document kind. Use `IcxGenerator.joinTags`/`splitTags` for the cell encoding.
 - **ICX shared `recordindex[]:` schema** (ICX 1.1 spec §6) — when a `@masters` or `@data` type isn't declared in the schema, the parser falls back to a top-level `recordindex` / `recordindex[]` declaration and reuses its fields, then to the legacy ICX 1.0 `index` / `index[]` name. Lets externally-produced ICX files with the shared-schema layout parse without explicit per-type schemas.
 - **`@kind` directive** — `@kind icf` or `@kind icx` identifies the file's format. The writer always emits `@kind` as the **first** directive (defaulting to `"icf"` when the document carries no kind). `IcxGenerator` sets `@kind icx` automatically. Duplicate emission is avoided when the source already declared one.
 - **`@records` directive** — total record count. The writer auto-computes and emits the directive from `document.getRecords().size()`, except when the metadata carries an explicit `@records` value (in which case that value is honored — this is how `IcxGenerator` declares total index entries, since the ICX document is a single ICF record). Accessed via `IcfMetadata.getRecords()` / `getRecordsAsInt()`.

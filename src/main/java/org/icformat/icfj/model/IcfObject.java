@@ -162,6 +162,14 @@ public final class IcfObject extends IcfNode {
     }
 
     /**
+     * Removes every row annotation from this object (used by the resolved
+     * export, where annotations are baked into plain field values).
+     */
+    public void clearRowAnnotations() {
+        rowAnnotations = null;
+    }
+
+    /**
      * The {@code !overrides} entries (spec §47) parsed as {@code field → value}
      * from their {@code k=v} form. Entries without {@code =} are skipped here
      * (but preserved raw in {@link #getRowAnnotations()}). Ordered; empty when absent.

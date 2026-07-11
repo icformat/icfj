@@ -290,6 +290,11 @@ public final class IcfParser {
         // v1.1 multiline value row (spec §59) being accumulated, or null.
         PendingRow pendingRow;
 
+        // The @version directive value/line, checked at the end of the parse so
+        // the @kind icx exemption (ICX 1.2 §14) applies regardless of order.
+        String pendingVersionValue;
+        int pendingVersionLine;
+
         // Preformatted text block (spec §18) reading state.
         boolean inTextBlock;
         String textBlockTag;
@@ -516,7 +521,12 @@ public final class IcfParser {
                     } else if ("escape".equals(name)) {
                         escape = IcfMetadata.resolveEscape(value);
                     } else if ("version".equals(name)) {
-                        checkVersion(value, lineNo);
+                        // Deferred to validateAfterParse: the ICF version gate does
+                        // not apply to @kind icx documents, whose @version is the
+                        // ICX spec version (ICX 1.2 §14) — and @kind may appear on
+                        // either side of @version.
+                        pendingVersionValue = value;
+                        pendingVersionLine = lineNo;
                     }
             }
         }
@@ -1546,6 +1556,12 @@ public final class IcfParser {
         // ---- post-parse validation -------------------------------------
 
         private void validateAfterParse() {
+            // ICX 1.2 §14: an ICX document's @version is the ICX spec version,
+            // not the ICF language version — the ICF version gate is skipped
+            // entirely for @kind icx documents.
+            if (pendingVersionValue != null && !"icx".equals(metadata.getKind())) {
+                checkVersion(pendingVersionValue, pendingVersionLine);
+            }
             if (!sawSchema) {
                 error("NO_SCHEMA", "Document has no @schema section.", 0);
             } else if (allSchemasEmpty()) {
@@ -1586,31 +1602,129 @@ public final class IcfParser {
          */
         private void checkMasterReferences() {
             for (MasterRef ref : refChecks) {
-                String type = ref.value.substring(0, ref.value.indexOf(':'));
-                boolean primaryTyped = ref.primary != null && ref.primary.contains(type);
-                if (primaryTyped) {
-                    if (IcfDocument.resolvePrimaryReference(ref.recordData, ref.primary, ref.value) != null) {
-                        continue; // primary resolution succeeds (and suppresses the master check)
-                    }
-                    if (masters.hasType(type) && masters.resolveReference(ref.value) != null) {
-                        continue; // resolved through the spec §45 fallback to global masters
-                    }
-                    warn("UNRESOLVED_PRIMARY_REFERENCE",
-                            "Reference \"" + ref.value + "\" does not resolve to any \""
-                                    + type + "\" primary object in its record",
-                            ref.line);
+                boolean joined = containsUnescapedPlus(ref.value);
+                // Whole-first (checklist §12d.1): a master ID may itself contain
+                // '+', so the complete value always gets the first try.
+                if (resolvesWhole(ref, ref.value)) {
                     continue;
                 }
-                if (!masters.hasType(type)) {
-                    continue; // prefix is not a declared master type — not a reference
+                // ICX 1.2 §7: a Tags cell joins several typed references with '+'
+                // and is "checked by ordinary referential-integrity validation".
+                // When the whole value doesn't resolve (or isn't a declared-type
+                // reference at all, e.g. `X:1+Vendor:V9`) and contains an
+                // unescaped '+', validate each joined tag individually instead.
+                if (joined) {
+                    for (String part : splitPlusJoined(ref.value)) {
+                        if (!REFERENCE_CANDIDATE.matcher(part).matches()) {
+                            continue; // bare keyword tag — opaque to validation
+                        }
+                        String partCode = unresolvedReferenceCode(ref, part);
+                        if (partCode != null) {
+                            warnUnresolved(partCode, part, ref.line);
+                        }
+                    }
+                    continue;
                 }
-                if (masters.resolveReference(ref.value) == null) {
-                    warn("UNRESOLVED_MASTER_REFERENCE",
-                            "Reference \"" + ref.value + "\" does not resolve to any \""
-                                    + type + "\" master record",
-                            ref.line);
+                String code = unresolvedReferenceCode(ref, ref.value);
+                if (code != null) {
+                    warnUnresolved(code, ref.value, ref.line);
                 }
             }
+        }
+
+        /**
+         * True only when {@code value} is a declared-type (or primary-typed)
+         * reference that actually resolves. "Not a reference at all" is
+         * {@code false} here — the caller decides whether a '+'-joined fallback
+         * applies.
+         */
+        private boolean resolvesWhole(MasterRef context, String value) {
+            int colon = value.indexOf(':');
+            if (colon <= 0) {
+                return false;
+            }
+            String type = value.substring(0, colon);
+            if (context.primary != null && context.primary.contains(type)
+                    && IcfDocument.resolvePrimaryReference(context.recordData, context.primary, value) != null) {
+                return true;
+            }
+            return masters.hasType(type) && masters.resolveReference(value) != null;
+        }
+
+        /**
+         * Applies the spec §45 resolution order to one {@code Type:Id} value in
+         * its record context. Returns {@code null} when the value resolves (or is
+         * not a reference: its type is neither a primary name nor a declared
+         * master type), else the diagnostic code the failure warrants.
+         */
+        private String unresolvedReferenceCode(MasterRef context, String value) {
+            int colon = value.indexOf(':');
+            if (colon <= 0) {
+                return null;
+            }
+            String type = value.substring(0, colon);
+            boolean primaryTyped = context.primary != null && context.primary.contains(type);
+            if (primaryTyped) {
+                if (IcfDocument.resolvePrimaryReference(context.recordData, context.primary, value) != null) {
+                    return null; // primary resolution succeeds (and suppresses the master check)
+                }
+                if (masters.hasType(type) && masters.resolveReference(value) != null) {
+                    return null; // resolved through the spec §45 fallback to global masters
+                }
+                return "UNRESOLVED_PRIMARY_REFERENCE";
+            }
+            if (!masters.hasType(type)) {
+                return null; // prefix is not a declared master type — not a reference
+            }
+            return masters.resolveReference(value) == null ? "UNRESOLVED_MASTER_REFERENCE" : null;
+        }
+
+        private void warnUnresolved(String code, String value, int line) {
+            String type = value.substring(0, value.indexOf(':'));
+            if ("UNRESOLVED_PRIMARY_REFERENCE".equals(code)) {
+                warn(code, "Reference \"" + value + "\" does not resolve to any \""
+                        + type + "\" primary object in its record", line);
+            } else {
+                warn(code, "Reference \"" + value + "\" does not resolve to any \""
+                        + type + "\" master record", line);
+            }
+        }
+
+        /** True when {@code s} contains a {@code +} not preceded by the escape character. */
+        private boolean containsUnescapedPlus(String s) {
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == escape && i + 1 < s.length()) {
+                    i++;
+                    continue;
+                }
+                if (c == '+') {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Splits a {@code +}-joined tag list, resolving tag-level escapes (ICX 1.2 §7). */
+        private List<String> splitPlusJoined(String s) {
+            List<String> parts = new ArrayList<>();
+            StringBuilder current = new StringBuilder();
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == escape && i + 1 < s.length()) {
+                    current.append(s.charAt(i + 1));
+                    i++;
+                    continue;
+                }
+                if (c == '+') {
+                    parts.add(current.toString());
+                    current.setLength(0);
+                    continue;
+                }
+                current.append(c);
+            }
+            parts.add(current.toString());
+            return parts;
         }
 
         // ---- constraint validation (spec §29/§65, since ICF 1.1) ----------

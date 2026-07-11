@@ -7,14 +7,25 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 import org.icformat.icfj.parser.IcfParser;
 import org.icformat.icfj.parser.ParseResult;
 import org.icformat.icfj.exception.IcfParseException;
+import org.icformat.icfj.model.IcfArray;
+import org.icformat.icfj.model.IcfMasters;
 import org.icformat.icfj.model.IcfNode;
+import org.icformat.icfj.model.IcfObject;
+import org.icformat.icfj.model.IcfSchema;
+import org.icformat.icfj.model.IcfSchemas;
+import org.icformat.icfj.model.SchemaNode;
 import org.icformat.icfj.validation.IcfValidator;
 import org.icformat.icfj.validation.ValidationResult;
 import org.icformat.icfj.writer.IcfWriter;
 import org.icformat.icfj.writer.IcxGenerator;
+import org.icformat.icfj.writer.IcxOptions;
 import org.icformat.icfj.writer.WriterOptions;
 
 /**
@@ -139,6 +150,248 @@ public final class Icf {
         Files.write(path, write(data).getBytes(StandardCharsets.UTF_8));
     }
 
+    // ---- resolved export (ICF processing model Phase 5, since 1.2.0) -----
+
+    /**
+     * Serializes the document with Phase-5 resolution <b>baked in</b>:
+     * <ul>
+     *   <li>every record's data is replaced by its resolved deep copy
+     *       ({@link IcfDocument#resolveRecordData} &mdash; {@code !defaults}
+     *       filled into missing fields, {@code !overrides} applied per row);</li>
+     *   <li>master rows are resolved the same way against their type's schema
+     *       node;</li>
+     *   <li>each schema node's field list is extended with the {@code !defaults}
+     *       keys not already declared (declared fields first, then extras in
+     *       declaration order);</li>
+     *   <li><b>all annotations are dropped</b> from the output (schema and row)
+     *       &mdash; their effect is now plain field data.</li>
+     * </ul>
+     * The input document is never mutated.
+     */
+    public static String writeResolved(IcfDocument document) {
+        return WRITER.writeToString(resolvedCopy(document));
+    }
+
+    /** Like {@link #writeResolved(IcfDocument)}, writing UTF-8 to a file. */
+    public static void writeResolved(IcfDocument document, Path path) throws IOException {
+        Files.write(path, writeResolved(document).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** Builds the resolved, annotation-free copy that {@code writeResolved} serializes. */
+    private static IcfDocument resolvedCopy(IcfDocument document) {
+        // Observed override keys per schema node (checklist §12d.3): keys that row
+        // !overrides add beyond the declared fields, from records AND master rows.
+        Map<SchemaNode, List<String>> overrideKeys = collectOverrideKeys(document);
+        // Schemas: copied without annotations, field lists extended with the
+        // !defaults keys and the observed override keys (declared fields first,
+        // then defaults-only keys, then override-only keys).
+        IcfSchemas schemas = new IcfSchemas();
+        for (Map.Entry<String, IcfSchema> entry : document.getSchemas().asMap().entrySet()) {
+            IcfSchema schemaCopy = new IcfSchema();
+            for (SchemaNode child : entry.getValue().getTopLevelNodes().values()) {
+                schemaCopy.getRoot().addChild(copyResolvedSchemaNode(child, overrideKeys));
+            }
+            schemas.add(entry.getKey(), schemaCopy);
+        }
+        // Masters: deep copies with defaults + overrides baked in, annotations stripped.
+        IcfMasters masters = new IcfMasters();
+        for (Map.Entry<String, IcfArray> entry : document.getMasters().asMap().entrySet()) {
+            SchemaNode typeSchema = findMasterTypeSchema(document.getSchemas(), entry.getKey());
+            IcfArray rows = masters.putType(entry.getKey());
+            for (IcfNode element : entry.getValue().elements()) {
+                IcfNode copy = element.deepCopy();
+                if (copy.isObject()) {
+                    if (typeSchema != null) {
+                        applyDefaultsAndOverrides(typeSchema, (IcfObject) copy);
+                    }
+                    stripRowAnnotations(copy);
+                }
+                rows.add(copy);
+            }
+        }
+        // Records: resolved deep copies, annotations stripped.
+        List<IcfRecord> records = new ArrayList<>();
+        for (IcfRecord record : document.getRecords()) {
+            IcfObject resolved = document.resolveRecordData(record);
+            stripRowAnnotations(resolved);
+            records.add(new IcfRecord(record.getAttributes(), resolved));
+        }
+        return new IcfDocument(document.getMetadata(), schemas, masters, records);
+    }
+
+    /**
+     * Copies a schema node without annotations, extending its field list with
+     * the {@code !defaults} keys and then the observed override keys not already
+     * present (checklist §12d.3 order: declared, defaults-only, override-only).
+     */
+    private static SchemaNode copyResolvedSchemaNode(SchemaNode node,
+                                                     Map<SchemaNode, List<String>> overrideKeys) {
+        SchemaNode copy = new SchemaNode(node.getName(), node.isCollection());
+        List<String> fields = new ArrayList<>(node.getFields());
+        for (String key : node.getDefaults().keySet()) {
+            if (!fields.contains(key)) {
+                fields.add(key);
+            }
+        }
+        List<String> observed = overrideKeys.get(node);
+        if (observed != null) {
+            for (String key : observed) {
+                if (!fields.contains(key)) {
+                    fields.add(key);
+                }
+            }
+        }
+        copy.setFields(fields);
+        for (SchemaNode child : node.getChildren().values()) {
+            copy.addChild(copyResolvedSchemaNode(child, overrideKeys));
+        }
+        return copy;
+    }
+
+    /**
+     * Collects, per schema node (identity-keyed), the {@code !overrides} keys
+     * observed on every record row and master row bound to that node, in
+     * first-seen order.
+     */
+    private static Map<SchemaNode, List<String>> collectOverrideKeys(IcfDocument document) {
+        Map<SchemaNode, List<String>> byNode = new java.util.IdentityHashMap<>();
+        for (IcfRecord record : document.getRecords()) {
+            IcfSchema schema = schemaFor(document, record);
+            for (SchemaNode node : schema.getTopLevelNodes().values()) {
+                IcfNode data = record.getData().get(node.getName());
+                if (data != null) {
+                    collectOverrideKeysInto(node, data, byNode);
+                }
+            }
+        }
+        for (Map.Entry<String, IcfArray> entry : document.getMasters().asMap().entrySet()) {
+            SchemaNode typeSchema = findMasterTypeSchema(document.getSchemas(), entry.getKey());
+            if (typeSchema == null) {
+                continue;
+            }
+            for (IcfNode element : entry.getValue().elements()) {
+                if (element.isObject()) {
+                    addOverrideKeys(typeSchema, (IcfObject) element, byNode);
+                }
+            }
+        }
+        return byNode;
+    }
+
+    private static void collectOverrideKeysInto(SchemaNode node, IcfNode data,
+                                                Map<SchemaNode, List<String>> byNode) {
+        if (node.isCollection()) {
+            if (data.isArray()) {
+                for (IcfNode element : data.elements()) {
+                    if (element.isObject()) {
+                        addOverrideKeys(node, (IcfObject) element, byNode);
+                    }
+                }
+            }
+        } else if (node.isLeaf()) {
+            if (data.isObject()) {
+                addOverrideKeys(node, (IcfObject) data, byNode);
+            }
+        } else if (data.isObject()) {
+            for (SchemaNode child : node.getChildren().values()) {
+                IcfNode childData = data.get(child.getName());
+                if (childData != null) {
+                    collectOverrideKeysInto(child, childData, byNode);
+                }
+            }
+        }
+    }
+
+    private static void addOverrideKeys(SchemaNode node, IcfObject row,
+                                        Map<SchemaNode, List<String>> byNode) {
+        for (String key : row.getOverrides().keySet()) {
+            List<String> keys = byNode.computeIfAbsent(node, k -> new ArrayList<>());
+            if (!keys.contains(key)) {
+                keys.add(key);
+            }
+        }
+    }
+
+    /** The schema a record binds to: its {@code schema=} attribute, else the default. */
+    private static IcfSchema schemaFor(IcfDocument document, IcfRecord record) {
+        String id = record.getSchemaId();
+        if (id != null && !id.isEmpty()) {
+            IcfSchema chosen = document.getSchemas().get(id);
+            if (chosen != null) {
+                return chosen;
+            }
+        }
+        return document.getSchema();
+    }
+
+    /** Same semantics as {@link IcfDocument#resolveRecordData}'s per-row step. */
+    private static void applyDefaultsAndOverrides(SchemaNode node, IcfObject row) {
+        for (Map.Entry<String, String> def : node.getDefaults().entrySet()) {
+            if (!row.has(def.getKey())) {
+                row.put(def.getKey(), def.getValue());
+            }
+        }
+        for (Map.Entry<String, String> override : row.getOverrides().entrySet()) {
+            row.put(override.getKey(), override.getValue());
+        }
+    }
+
+    /** Recursively removes row annotations (they are baked into plain values now). */
+    private static void stripRowAnnotations(IcfNode node) {
+        if (node.isObject()) {
+            ((IcfObject) node).clearRowAnnotations();
+            for (IcfNode child : node.fields().values()) {
+                stripRowAnnotations(child);
+            }
+        } else if (node.isArray()) {
+            for (IcfNode element : node.elements()) {
+                stripRowAnnotations(element);
+            }
+        }
+    }
+
+    /**
+     * Mirrors the parser/writer master-type lookup order: legacy {@code masters:}
+     * container child, then top-level nodes, then a depth-first descendant search.
+     */
+    private static SchemaNode findMasterTypeSchema(IcfSchemas schemas, String typeName) {
+        for (IcfSchema s : schemas.asMap().values()) {
+            SchemaNode container = s.getTopLevelNode(IcfMasters.MASTERS_NODE_NAME);
+            if (container != null) {
+                SchemaNode child = container.getChild(typeName);
+                if (child != null) {
+                    return child;
+                }
+            }
+        }
+        for (IcfSchema s : schemas.asMap().values()) {
+            SchemaNode node = s.getTopLevelNode(typeName);
+            if (node != null) {
+                return node;
+            }
+        }
+        for (IcfSchema s : schemas.asMap().values()) {
+            SchemaNode found = findDescendantNode(s.getRoot(), typeName);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static SchemaNode findDescendantNode(SchemaNode node, String name) {
+        for (SchemaNode child : node.getChildren().values()) {
+            if (child.getName().equals(name)) {
+                return child;
+            }
+            SchemaNode deeper = findDescendantNode(child, name);
+            if (deeper != null) {
+                return deeper;
+            }
+        }
+        return null;
+    }
+
     // ---- write with checksum -------------------------------------------
 
     /**
@@ -187,10 +440,21 @@ public final class Icf {
 
     /**
      * Builds the ICX index and populates positional fields (line, byte offset, size,
-     * SHA-256 checksum) for each record by re-scanning {@code sourceText}.
+     * SHA-256 checksum) for each record by re-scanning {@code sourceText}. Also emits
+     * {@code @sourcebytes} (ICX v1.2 §5).
      */
     public static IcfDocument generateIcx(IcfDocument source, String sourceFileName, String sourceText) {
         return ICX_GENERATOR.generate(source, sourceFileName, sourceText);
+    }
+
+    /**
+     * Like {@link #generateIcx(IcfDocument, String, String)} with explicit
+     * {@link IcxOptions} for the ICX v1.2 {@code Tags} / {@code Summary}
+     * features (tag harvesting toggle, tag provider, summary provider).
+     */
+    public static IcfDocument generateIcx(IcfDocument source, String sourceFileName, String sourceText,
+                                          IcxOptions options) {
+        return ICX_GENERATOR.generate(source, sourceFileName, sourceText, options);
     }
 
     // ---- io helpers -----------------------------------------------------
