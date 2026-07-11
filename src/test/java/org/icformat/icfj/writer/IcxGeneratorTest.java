@@ -38,8 +38,8 @@ class IcxGeneratorTest {
 
         IcfDocument icx = Icf.generateIcx(source);
 
-        // Metadata: ICX version present, no @source when not supplied.
-        assertEquals("1.0", icx.getMetadata().getVersion());
+        // Metadata: ICX version present (spec v1.1 since icfj 1.1.0), no @source when not supplied.
+        assertEquals("1.1", icx.getMetadata().getVersion());
         assertNull(icx.getMetadata().get("source"));
 
         // Master indexes mirror the source masters.
@@ -139,6 +139,25 @@ class IcxGeneratorTest {
         IcfArray invoiceIndex = (IcfArray) reparsed.getRecord(0).getData().get("Invoice");
         assertEquals(2, invoiceIndex.size());
         assertEquals("INV001", invoiceIndex.get(0).path("RecordID").asText());
+    }
+
+    @Test
+    void generatedIcxDeclaresVersion11AndRoundTripsDiagnosticFree() throws IOException {
+        // ICX spec v1.1 (checklist §12b): the generator declares @version 1.1 and,
+        // because it emits per-type collections (never the reserved index[] name),
+        // its output parses back with zero diagnostics — no RESERVED_OBJECT_NAME.
+        IcfDocument icx = Icf.generateIcx(Icf.parse(sampleIcfText()), "invoice_with_masters.icf");
+        assertEquals("1.1", icx.getMetadata().getVersion());
+        assertEquals(IcxGenerator.DEFAULT_ICX_VERSION, icx.getMetadata().getVersion());
+
+        String icxText = Icf.write(icx);
+        assertTrue(icxText.contains("@version 1.1"), () -> icxText);
+
+        org.icformat.icfj.validation.ValidationResult result = Icf.validate(icxText);
+        assertTrue(result.getErrors().isEmpty(), () -> result.toString());
+        assertFalse(result.getMessages().stream()
+                .anyMatch(m -> "RESERVED_OBJECT_NAME".equals(m.getCode())),
+                () -> result.toString());
     }
 
     // ---- record-type override via attribute ----------------------------

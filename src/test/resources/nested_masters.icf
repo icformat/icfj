@@ -1,0 +1,26 @@
+@kind icf
+@version 1.0
+@delimiter comma
+@escape backslash
+
+@schema id=masterindextables
+
+masterindextables:
+
+  m0000002:
+    [masterindexvaluesid, masterid]
+
+  m0000001:
+    [masterindexvaluesid, masterid]
+
+@masters
+
+masterindextables:
+
+  m0000002:
+    = 1, 10
+
+  m0000001:
+    = 2, 5
+
+@data

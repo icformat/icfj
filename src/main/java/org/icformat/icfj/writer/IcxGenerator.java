@@ -47,9 +47,10 @@ import org.icformat.icfj.model.SchemaNode;
  */
 public final class IcxGenerator {
 
-    public static final String DEFAULT_ICX_VERSION = "1.0";
+    /** The ICX spec version declared on generated index documents (ICX spec §5/§11). */
+    public static final String DEFAULT_ICX_VERSION = "1.1";
 
-    /** The six index fields each ICX row carries (spec §5). */
+    /** The six index fields each ICX row carries (ICX spec §6). */
     public static final List<String> INDEX_FIELDS = Collections.unmodifiableList(
             Arrays.asList("RecordID", "UUID", "Line", "Offset", "Size", "Checksum"));
 

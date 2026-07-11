@@ -1,12 +1,32 @@
-# icfj — Public API
+# icfj 1.1.0 — Public API
 
-Java library to parse, validate, build, and write **Indent Comma Format (ICF)** files. Zero runtime dependencies; pure Core Java.
+Java library to parse, validate, build, and write **Indent Comma Format (ICF)** files, implementing **ICF specification v1.1** (`icf_language_specification_v_1.1.md`). Zero runtime dependencies; pure Core Java.
 
 - **Group / Artifact:** `org.icformat:icfj`
 - **Java:** 11+
 - **Encoding:** all I/O uses UTF-8 (the ICF default)
 
 > This file is the canonical reference for the public API. It is kept in sync with the source by hand &mdash; any change that adds, renames, or removes a public method (or a public constant / constructor) must be reflected here in the same change. See `CLAUDE.md` for the maintenance rule.
+
+---
+
+## What's new in 1.1
+
+icfj 1.1.0 implements the ICF v1.1 language specification. Every valid v1.0 document parses to the same data model as before (at most with new *warnings*).
+
+- **Schema annotations** (spec §25–§32) — `!indexes`, `!defaults`, `!constraints`, `!expressions` inside `@schema`, attached to the enclosing object. Raw entries on `SchemaNode.getAnnotations()`; parsed views via `getIndexes()` / `getDefaults()` / `getConstraints()` / `getExpressions()`. Namespaced annotations (`!com.example.x`) are preserved; unknown non-namespaced names warn (`UNKNOWN_ANNOTATION`) but are stored.
+- **Row annotations** (spec §46–§47) — `!overrides` (and namespaced names) after a `-`/`=` row in `@data`/`@masters`, bound to the immediately preceding row. Stored on the row's `IcfObject` (`getRowAnnotations()` / `getOverrides()`); rows without annotations pay no memory penalty.
+- **Primary objects** (spec §39/§45) — the `primary=` record attribute (`IcfRecord.getPrimary()`) marks record-local master objects. `IcfDocument.resolveReference(record, "employee:2")` resolves primary-first, then falls back to global masters. New `checksum` record attribute shorthand (`IcfRecord.getChecksum()`).
+- **Defaults + overrides resolution** (processing model Phase 5) — parsing stays raw; `IcfDocument.getResolvedRecordData(i)` / `resolveRecordData(record)` return a **deep copy** with `!defaults` filled into missing fields and `!overrides` applied per row. Empty strings and `null` literals are *present* and never defaulted. Expressions are preserved, never evaluated.
+- **Multiline value rows** (spec §59–§60) — a row ending with a trailing unescaped delimiter continues on the following lines that are indented strictly deeper than the row-start line and are not structural; single-line and multiline forms are semantically identical. Works in `@data`, `@masters`, compact objects, and annotation entry rows.
+- **Constraint validation** (spec §29/§65) — `required` and `unique` are validated over all rows bound to a schema node (masters + every record); violations are always warnings, never errors.
+- **Row-marker discipline** (spec §41–§43, now normative) — `-` under a singleton or `=` under a collection warns `WRONG_ROW_MARKER`; compact syntax on a collection warns `COMPACT_COLLECTION_SYNTAX`. Parsing behavior is unchanged.
+- **Reserved object names** (ICF spec §9, ICX spec §4) — schema nodes named after reserved directives (e.g. the legacy `masters:` container, or ICX 1.0's `index[]`) warn `RESERVED_OBJECT_NAME` in **every** document kind.
+- **Version gate** — the parser now accepts `@version 1.1` silently; `1.2+` warns `HIGHER_MINOR_VERSION`; `2.0` errors. The writer's default header for programmatically built nodes emits `@version 1.1`.
+
+- **ICX v1.1 alignment** (ICX spec `icx_index_specification_v_1.1.md`) — ICX now inherits ICF's language policies. The shared index structure is renamed `index[]` → `recordindex[]` (`index` is a reserved directive name): the shared-index fallback resolves `recordindex`/`recordindex[]` first and keeps `index`/`index[]` as an ICX 1.0 compatibility fallback (with the sanctioned `RESERVED_OBJECT_NAME` warning). `IcxGenerator` declares `@version 1.1` (`DEFAULT_ICX_VERSION`); generated ICX uses per-type collections and stays warning-free.
+
+**Explicit non-goals in 1.1.0:** expression *evaluation* (spec-optional; `getExpressions()` only exposes the declared text) and a strict-validation mode.
 
 ---
 
@@ -57,7 +77,7 @@ Static methods that cover the whole lifecycle.
 ### Write
 | Method | Description |
 |---|---|
-| `String write(IcfDocument document)` | Faithful — uses the document's own metadata and schema. `parse → write → parse` round-trips. |
+| `String write(IcfDocument document)` | Faithful — uses the document's own metadata and schema. `parse → write → parse` round-trips. Throws `IcfWriteException` when a record's shape doesn't match the schema's declared kind (collection node receives non-array data, container node receives non-object data, or a row value is non-scalar). |
 | `String write(IcfNode data)` | Convenience — infers a schema from a built node. Object → one record; array → many. |
 | `void write(IcfDocument document, Path path)` | Writes UTF-8 to a file. |
 | `void write(IcfNode data, Path path)` | Writes UTF-8 to a file. |
@@ -114,6 +134,11 @@ Abstract base for the five node kinds: `IcfObject`, `IcfArray`, `IcfString`, `Ic
 | `String asText()` | Best-effort text: value for strings, `""` for null/missing/containers. |
 | `String asText(String defaultValue)` | |
 
+### Copying
+| Method | Description |
+|---|---|
+| `IcfNode deepCopy()` | Deep copy: containers copy contents recursively (including row annotations); immutable value nodes return themselves. |
+
 ### Serialization (no external library)
 | Method | Description |
 |---|---|
@@ -140,7 +165,20 @@ All `put`/`set` methods return `this` for chaining. `putObject` and `putArray` r
 | `putArray(String name)` | the new `IcfArray` | Adds a fresh child and descends. |
 | `IcfNode remove(String name)` | the removed node | |
 
-Standard `equals` / `hashCode` based on contents.
+Standard `equals` / `hashCode` based on contents **and row annotations**.
+
+### Row annotations (spec §46–§47, since 1.1)
+
+A data row (`IcfObject`) may carry row annotations, e.g. `!overrides`. Lazily stored — annotation-free rows pay nothing.
+
+| Method | Description |
+|---|---|
+| `boolean hasRowAnnotations()` | |
+| `Map<String, List<String>> getRowAnnotations()` | Annotation name (no leading `!`) → raw entry strings, in order. Empty map when absent. Unmodifiable. |
+| `void addRowAnnotationEntry(String name, String entry)` | Appends one raw entry, creating the annotation if absent. |
+| `List<String> declareRowAnnotation(String name)` | Ensures the annotation exists (possibly entry-less) and returns its live list. |
+| `Map<String,String> getOverrides()` | The `!overrides` entries parsed as `field → value` from their `k=v` form. Ordered; empty when absent. |
+| `static String ANNOTATION_OVERRIDES` | `"overrides"`. |
 
 ---
 
@@ -177,6 +215,10 @@ All `add` methods return `this`. `addObject` / `addArray` return the **new child
 | `IcfArray getRecordsAsArray()` | Always an array, regardless of record count. |
 | `String toJsonString()` | Compact JSON of the data, no external library. |
 | `String toPrettyString()` | Indented JSON. |
+| `IcfObject getResolvedRecordData(int index)` | Since 1.1. Resolved **deep copy** of the record at `index` — see `resolveRecordData`. |
+| `IcfObject resolveRecordData(IcfRecord record)` | Since 1.1 (processing model Phase 5). Deep copy of the record's data with schema `!defaults` filled into **missing** fields (defaults may add supplementary keys, spec §28) and each row's `!overrides` then applied. Empty strings / `null` literals are present and never defaulted. The parsed model is never mutated. Expressions are not evaluated. |
+| `IcfObject resolveReference(IcfRecord record, String reference)` | Since 1.1 (spec §45). Resolves `"Type:Id"` record-locally first (when `Type` is in the record's `primary=` list, matching on a row's **first field**), then falls back to `getMasters().resolveReference(...)`. `null` when malformed or unresolved. |
+| `static IcfObject resolvePrimaryReference(IcfObject recordData, List<String> primaryNames, String reference)` | Since 1.1. The primary-only step of the above: searches the record body for the named object(s); never consults masters. |
 
 Constructors:
 - `new IcfDocument(IcfMetadata, IcfSchema, List<IcfRecord>)` — single anonymous schema, empty masters.
@@ -192,7 +234,9 @@ Constructors:
 | `IcfObject getData()` | Record body as a native object. |
 | `Map<String,String> getAttributes()` | Attributes from the `@record` line, in declaration order. |
 | `String getAttribute(String name)` | |
-| `String getId()` / `getUuid()` / `getCreated()` / `getModified()` / `getRevision()` | Shorthands for the reserved attributes (spec §11). |
+| `String getId()` / `getUuid()` / `getCreated()` / `getModified()` / `getRevision()` | Shorthands for the reserved attributes (spec §38). |
+| `String getChecksum()` | Since 1.1: the reserved `checksum` attribute (spec §38), or `null`. |
+| `List<String> getPrimary()` | Since 1.1: the comma-split `primary=` attribute (spec §39) — the record-local primary object names, consulted before global masters in reference resolution. Empty list when absent. |
 | `String getSchemaId()` | The `schema=` attribute &mdash; identifies which `@schema id=...` block this record belongs to. `null` when absent (record uses the default schema). |
 
 Constructor: `new IcfRecord(Map<String,String> attributes, IcfObject data)`.
@@ -215,7 +259,7 @@ Typed collection of reusable master rows (spec §13). Each type maps to an `IcfA
 | `IcfArray putType(String typeName)` | Returns the array, creating it if absent. |
 | `IcfObject addEntry(String typeName)` | Appends a fresh empty entry, returns it for population. |
 | `IcfObject find(String typeName, String primaryKey)` | Looks up an entry by the value of its first field. |
-| `IcfObject resolveReference(String reference)` | Parses `"Type:Id"` and returns the matching entry, or `null`. |
+| `IcfObject resolveReference(String reference)` | Parses `"Type:Id"` and returns the matching entry, or `null`. Works for references held in a `@data` record **or** in another master's field (master-to-master foreign keys, spec §13). |
 | `static String MASTERS_NODE_NAME` | The reserved schema container name (`"masters"`). |
 
 ---
@@ -261,6 +305,23 @@ A schema node is one of:
 | `SchemaNode getChild(String name)` | |
 | `boolean hasChild(String name)` | |
 | `void addChild(SchemaNode child)` | |
+
+Since 1.1 a node also carries **schema annotations** (spec §25–§32):
+
+| Method | Description |
+|---|---|
+| `boolean hasAnnotations()` | |
+| `Map<String, List<String>> getAnnotations()` | Annotation name (no leading `!`) → raw entry strings, in declaration order. The round-trip source of truth. Unmodifiable. |
+| `List<String> getAnnotation(String name)` | One annotation's raw entries (empty list when absent). |
+| `void addAnnotationEntry(String name, String entry)` | Appends one raw entry, creating the annotation if absent (repeated blocks merge). |
+| `List<String> declareAnnotation(String name)` | Ensures the annotation exists (possibly entry-less) and returns its live list. |
+| `List<String> getIndexes()` | `!indexes` entries, e.g. `["empid", "department+empid"]` (spec §27). |
+| `Map<String,String> getDefaults()` | `!defaults` parsed as `field → value` from `k=v` entries (spec §28). |
+| `Map<String,List<String>> getConstraints()` | `!constraints` parsed as `field → keywords` from `field:keyword` entries (spec §29). |
+| `Map<String,String> getExpressions()` | `!expressions` parsed as `field → expression`; the first `=` splits (spec §30). Never evaluated by the library. |
+| `static String ANNOTATION_INDEXES / ANNOTATION_DEFAULTS / ANNOTATION_CONSTRAINTS / ANNOTATION_EXPRESSIONS` | The four standard annotation names. |
+
+Malformed entries (a standard annotation entry missing its `=`/`:`) are skipped by the parsed views but preserved in `getAnnotations()`.
 
 ---
 
@@ -329,11 +390,33 @@ Enum: `ERROR`, `WARNING`.
 `MISSING_SCHEMA_FIELDS`, `FIELD_COUNT_MISMATCH`,
 `RECORD_OUTSIDE_DATA`, `IMPLICIT_RECORD`, `ATTRIBUTE_WITHOUT_VALUE`,
 `MASTERS_BEFORE_SCHEMA`, `UNKNOWN_MASTER_TYPE`, `ROW_WITHOUT_MASTER_TYPE`,
-`UNEXPECTED_MASTERS_LINE`,
+`UNEXPECTED_MASTERS_LINE`, `UNRESOLVED_MASTER_REFERENCE`,
 `UNEXPECTED_METADATA_LINE`, `EMPTY_METADATA_KEY`, `METADATA_AFTER_SCHEMA`,
 `DUPLICATE_SCHEMA_ID`, `UNKNOWN_SCHEMA_ID`,
 `UNCLOSED_TEXT_BLOCK`, `TEXT_BLOCK_WITHOUT_OWNER`,
 `UNSUPPORTED_MAJOR_VERSION`, `HIGHER_MINOR_VERSION`.
+
+#### Diagnostic codes new in 1.1
+
+| Code | Severity | Trigger |
+| --- | --- | --- |
+| `RESERVED_OBJECT_NAME` | WARNING | schema node named like a reserved directive — every document kind, including ICX (ICX 1.1 §4) |
+| `UNKNOWN_ANNOTATION` | WARNING | non-namespaced, non-standard annotation name (still stored) |
+| `ANNOTATION_WITHOUT_OWNER` | ERROR | `!x:` in `@schema` with no enclosing object |
+| `ANNOTATION_AFTER_CHILDREN` | WARNING | annotation after child objects (spec §22 order; still stored) |
+| `MALFORMED_ANNOTATION_ENTRY` | WARNING | standard-annotation entry missing its `=`/`:` (raw entry preserved) |
+| `ROW_ANNOTATION_WITHOUT_ROW` | ERROR | `!x:` in `@data`/`@masters` with no preceding row |
+| `PRIMARY_OBJECT_NOT_FOUND` | WARNING | `primary=` names an object absent from the record body |
+| `UNRESOLVED_PRIMARY_REFERENCE` | WARNING | primary-typed reference that resolves neither locally nor via masters |
+| `REQUIRED_FIELD_MISSING` | WARNING | `required` constraint violated (per offending row) |
+| `UNIQUE_CONSTRAINT_VIOLATION` | WARNING | `unique` constraint violated (second and later occurrences) |
+| `UNKNOWN_CONSTRAINT` | WARNING | constraint keyword other than `required`/`unique` (still preserved) |
+| `WRONG_ROW_MARKER` | WARNING | `-` row on a singleton / `=` row on a collection (parses unchanged) |
+| `COMPACT_COLLECTION_SYNTAX` | WARNING | compact object syntax on a collection (still parsed as one row) |
+
+`HIGHER_MINOR_VERSION` now fires at `@version 1.2` and above (no longer at `1.1`).
+
+A failed annotation opener (`ANNOTATION_WITHOUT_OWNER` / `ROW_ANNOTATION_WITHOUT_ROW`) consumes its subsequent entry rows into a discarded sink, so a single root cause never cascades into secondary `UNEXPECTED_SCHEMA_LINE` / `ROW_WITHOUT_OWNER` diagnostics — one diagnostic per root cause, uniform across the icfj/icfpy/icf.js implementations.
 
 ---
 
@@ -375,11 +458,11 @@ Enum: `ERROR`, `WARNING`.
 
 Master indexes mirror the source's master types one-for-one. Record indexes are grouped by record type, picked in this order: the `schema=` record attribute (spec §11 multi-schema), then the legacy `type=` attribute, then the first top-level node name, then `"record"`. Each row carries the six fields in `INDEX_FIELDS`: `RecordID, UUID, Line, Offset, Size, Checksum`.
 
-Schema shape of generated ICX: all types (masters and record types alike) are emitted as top-level collections in a single anonymous schema, matching the new ICX style (spec §20). Master rows are written with the `-` prefix.
+Schema shape of generated ICX: all types (masters and record types alike) are emitted as top-level collections in a single anonymous schema — the explicit per-type style of ICX 1.1 §6, which never uses a reserved name, so generated ICX parses back warning-free. Master rows are written with the `-` prefix. Generated documents declare `@version 1.1`.
 
 Checksum metadata (ICX spec §4): the generator emits `@hashmethod`, reusing the source ICF's `@hashmethod` when present and otherwise defaulting to `sha256`. When the source ICF declares a `@checksum`, that value is copied to the ICX's `@sourcechecksum`; otherwise `@sourcechecksum` is computed over the source's canonical content (the `@schema`/`@masters`/`@data` sections of the re-serialized document, ICF spec §19). When the literal source text is supplied to `generate(...,sourceText)`, `@sourcefilechecksum` is computed over the whole file, and each record-index `Checksum` is computed over the record body — all using the chosen `@hashmethod`. If the method is unregistered (e.g. reserved `crc32c`/`xxh3` without a provider), these computed fields are left empty. The ICX's own `@checksum` is populated at serialization time, not here: write the generated ICX with `new IcfWriter(WriterOptions.defaults().computeChecksum(true))` to emit it.
 
-Constants: `static List<String> INDEX_FIELDS`, `static String SCHEMA_ATTRIBUTE` (`"schema"`), `static String RECORD_TYPE_ATTRIBUTE` (`"type"`), `static String DEFAULT_ICX_VERSION` (`"1.0"`).
+Constants: `static List<String> INDEX_FIELDS`, `static String SCHEMA_ATTRIBUTE` (`"schema"`), `static String RECORD_TYPE_ATTRIBUTE` (`"type"`), `static String DEFAULT_ICX_VERSION` (`"1.1"` — the ICX spec version declared on generated documents).
 
 ### `Checksums` (`org.icformat.icfj.checksum`)
 Computes self-describing checksum strings (`"<method>:<hex>"`) honoring `@hashmethod`, backed by a process-wide, thread-safe **registry** of hash methods. `sha256`, `md5`, and `crc32` are registered out of the box (JDK-only); applications register more — including the reserved `crc32c`/`xxh3` names or custom methods — via `register`.
@@ -410,8 +493,8 @@ Checksums.compute("crc32c", payload); // -> "crc32c:...."  (and IcxGenerator now
 ### `IcfParser`
 | Method | Description |
 |---|---|
-| `ParseResult parse(String text)` | Resilient: always returns a best-effort document plus every diagnostic. Stateless / thread-safe. Strips a leading UTF-8 BOM (spec §24). |
-| `static int SUPPORTED_MAJOR_VERSION` / `SUPPORTED_MINOR_VERSION` | Highest ICF spec version this parser implements (currently `1.0`). Higher major triggers `UNSUPPORTED_MAJOR_VERSION` error; higher minor triggers `HIGHER_MINOR_VERSION` warning (spec §23). |
+| `ParseResult parse(String text)` | Resilient: always returns a best-effort document plus every diagnostic. Stateless / thread-safe. Strips a leading UTF-8 BOM. |
+| `static int SUPPORTED_MAJOR_VERSION` / `SUPPORTED_MINOR_VERSION` | Highest ICF spec version this parser implements (currently `1.1`). Higher major triggers `UNSUPPORTED_MAJOR_VERSION` error; higher minor triggers `HIGHER_MINOR_VERSION` warning (spec §74). |
 
 ### `ParseResult`
 | Method | Description |
@@ -444,7 +527,7 @@ All unchecked.
 |---|---|
 | `IcfException` (base) | — |
 | `IcfParseException extends IcfException` | `Icf.parse(...)` is called on text with error-level diagnostics. Carries `getMessages()`. |
-| `IcfWriteException extends IcfException` | The writer is given a structure ICF cannot represent (e.g. an object mixing scalar and container fields, a mixed-type collection, or a row whose value is itself a container). |
+| `IcfWriteException extends IcfException` | The writer is given a structure ICF cannot represent: an object mixing scalar and container fields, a mixed-type collection, a row whose value is itself a container, **or (since 1.0.1) a record's shape disagreeing with the schema's declared kind** &mdash; a collection node receives non-array data, or a container node receives non-object data. Pre-1.0.1 the shape-mismatch case silently emitted an empty section. |
 
 ---
 
@@ -455,15 +538,21 @@ All unchecked.
 - **Escaping is context-sensitive.** Inside a row value, only the delimiter, escape char, and `\n \t \r` are escaped &mdash; so `Vendor:VEN001` and `vendor@example.com` round-trip verbatim. Names and field-list entries get the conservative escape (`[ ] : = @ #` too). Record attribute values escape whitespace via `\<space>`. The parser reverses all three. See the three `IcfEscaper` methods.
 - **Collections.** `Name[]:` in the schema → `IcfArray` of `IcfObject` rows. There is no scalar array in ICF — scalar arrays you build are written using a synthesized single field (see `WriterOptions.scalarArrayField`).
 - **Mixed objects.** An object cannot hold both scalar fields and child objects/arrays at the same level; the writer rejects this with `IcfWriteException`. Wrap the scalar fields in their own child object.
-- **Record attributes** (spec §11) — `@record id=D001 note=South\ Zone`. Values may contain escaped whitespace via the configured escape character; the parser unescapes, the writer re-escapes. Reserved names: `id`, `uuid`, `created`, `modified`, `revision`, `schema`.
+- **Record attributes** (spec §38) — `@record id=D001 note=South\ Zone`. Values may contain escaped whitespace via the configured escape character; the parser unescapes, the writer re-escapes. Reserved names: `id`, `uuid`, `created`, `modified`, `revision`, `schema`, and (since 1.1) `checksum` and `primary`.
 - **`@metadata` section** (spec §5) — optional, appears before the first `@schema`. Holds arbitrary user `key: value` entries (note: colon syntax, not the `@key value` directive form). Accessed via `IcfMetadata.userMetadataAsMap()` and friends; does not participate in schema validation.
 - **Multiple schemas** (spec §7) — `@schema id=Invoice`, `@schema id=Vendor`. Records pick one via `@record schema=Invoice id=…`; records without `schema=` use the document's default schema (the anonymous one, else the first declared).
 - **Preformatted text blocks** (spec §18) — `<<TAG` opens a verbatim block ending at `TAG>>` at the same indent. Reserved characters (`@`, `#`, `:`, `,`, …) carry no special meaning inside. Tags are case-sensitive and must be alone on their lines. A block stands in for a leaf node's `= row` and produces a single value (filling the leaf's only field, or `field1` if the schema declares none). The parser strips the opening tag's indentation prefix from each content line so values round-trip cleanly; the writer auto-emits text blocks for single-value rows whose value contains newlines (controlled by `WriterOptions.textBlocksEnabled` / `textBlockTag`).
-- **Master data** (spec §13) — appears between schemas and `@data`. Two styles both work: the legacy `masters:` container inside any schema, or the new style (spec §20) where master types are declared as top-level collections inside their own `@schema id=Masters` block. The data section is flat: `Type:` followed by rows. Master references in values follow `Type:Id` (e.g. `Vendor:VEN001`) and stay as plain strings — `IcfMasters.resolveReference(...)` resolves them on demand.
+- **Master data** (spec §13) — appears between schemas and `@data`. Two styles both work: the legacy `masters:` container inside any schema, or the new style (spec §20) where master types are declared as top-level collections inside their own `@schema id=Masters` block. The data section is flat: `Type:` followed by rows. Master references in values follow `Type:Id` (e.g. `Vendor:VEN001`) and stay as plain strings — `IcfMasters.resolveReference(...)` resolves them on demand. A master row may itself reference another master via the same `Type:Id` syntax in one of its fields (a foreign key). The parser records every `Type:Id`-shaped value (in `@masters` and `@data`) and, in a final pass, emits a non-fatal `UNRESOLVED_MASTER_REFERENCE` **warning** when the prefix is a declared master type but the reference resolves to no record. Values whose prefix is not a declared master type (emails, URLs, times) are left alone.
 - **Row markers** (spec §9) — `=` for **single-row objects**, `-` for **collection rows**. The parser accepts either in any data context; the writer picks the right marker from the schema's `isCollection()` flag for that node. Single-object master types (declared `Name:`) emit `=` rows; collection master types (`Name[]:`) emit `-` rows.
 - **Compact Object Syntax** (spec §12) — `Vendor:VEN001, ABC Traders, Coimbatore` is equivalent to `Vendor:` followed by `= VEN001, ABC Traders, Coimbatore`. There must be no whitespace before the colon; the name (or the part before the first unescaped `:`) must contain no spaces or tabs. Works on both leaf object and collection schemas; for collections it appends one element.
-- **UTF-8 BOM** (spec §24) — a leading U+FEFF is silently stripped from the input.
-- **Version compatibility** (spec §23) — the parser supports up to ICF `1.0`. Higher major versions raise `UNSUPPORTED_MAJOR_VERSION` (error); higher minor versions raise `HIGHER_MINOR_VERSION` (warning) and parsing continues.
-- **ICX shared `index[]:` schema** (ICX spec §5) — when a `@masters` or `@data` type isn't declared in the schema, the parser falls back to a top-level `index` / `index[]` declaration and reuses its fields. Lets externally-produced ICX files with the preferred shared-schema layout parse without explicit per-type schemas.
+- **UTF-8 BOM** — a leading U+FEFF is silently stripped from the input.
+- **Version compatibility** (spec §74) — the parser supports up to ICF `1.1`. Higher major versions raise `UNSUPPORTED_MAJOR_VERSION` (error); higher minor versions raise `HIGHER_MINOR_VERSION` (warning) and parsing continues. When round-tripping a parsed document the writer keeps the document's own `@version` verbatim; the default header for programmatically built nodes declares `@version 1.1`.
+- **Schema annotations** (spec §25–§32, since 1.1) — `!name:` lines inside `@schema` attach to the immediately enclosing object, after its field list and before its children. Entries follow on `=` rows (with multiline continuation and comma splitting) or inline after the colon (`!indexes: empid` compact form). Repeated blocks of the same name merge. The writer re-emits them (field list → annotations → children); round-trips preserve all annotations.
+- **Row annotations** (spec §46–§47, since 1.1) — `!overrides:` (or a namespaced name) in `@data`/`@masters` binds to the immediately preceding row (`-`/`=` row, compact object, or text block). Entries are `k=v` assignments; the writer re-emits them right after their row.
+- **Primary objects** (spec §39/§45, since 1.1) — `@record ... primary=employee,designation` marks record-local master objects. References resolve primary-first, then global masters (`IcfDocument.resolveReference(record, ref)`); the parser's referential-integrity pass is record-aware: a primary-typed reference that resolves locally suppresses the master check; one that resolves nowhere warns `UNRESOLVED_PRIMARY_REFERENCE`.
+- **Multiline value rows** (spec §59–§60, since 1.1) — a `=`/`-` row, compact object, or annotation entry row whose content ends with a trailing unescaped delimiter becomes *pending*. A line is a continuation segment only when **both** hold: it is indented **strictly deeper** than the line that started the row (spec §59: continuation lines align beneath the first value), and it is **not structural** (does not start with `@`, `=`, `-`, `!`, `[`, `<<`, and does not end with an unescaped `:`). Any other line closes the pending row (no diagnostic) and is processed normally — so v1.0 documents with trailing empty cells keep their exact meaning. Blank lines inside a pending row are skipped; the first continuation line not ending with a trailing delimiter is the final segment. The writer always emits single-line rows (a permitted normalization, spec §61). This combined rule is uniform across icfj, icfpy and icf.js.
+- **Constraint validation** (spec §29/§65, since 1.1) — `!constraints` entries have the form `field:keyword`. `required` (present, non-empty) and `unique` (no duplicates; absent/empty/null skipped) are validated over every row bound to the schema node across the whole document — masters rows of the matching type plus every record's rows. All constraint diagnostics are warnings; a document never becomes invalid through constraints.
+- **Reserved object names** (ICF spec §9 / ICX spec §4, since 1.1) — naming a schema object/collection after a reserved directive (`kind`, `version`, ..., `record`; exact lowercase match) warns `RESERVED_OBJECT_NAME` in **every** document kind. The legacy ICF `masters:` container and ICX 1.0's shared `index[]` structure both trigger the (non-fatal) warning but parse exactly as before; ICX 1.1 renames the shared structure to `recordindex[]`.
+- **ICX shared `recordindex[]:` schema** (ICX 1.1 spec §6) — when a `@masters` or `@data` type isn't declared in the schema, the parser falls back to a top-level `recordindex` / `recordindex[]` declaration and reuses its fields, then to the legacy ICX 1.0 `index` / `index[]` name. Lets externally-produced ICX files with the shared-schema layout parse without explicit per-type schemas.
 - **`@kind` directive** — `@kind icf` or `@kind icx` identifies the file's format. The writer always emits `@kind` as the **first** directive (defaulting to `"icf"` when the document carries no kind). `IcxGenerator` sets `@kind icx` automatically. Duplicate emission is avoided when the source already declared one.
 - **`@records` directive** — total record count. The writer auto-computes and emits the directive from `document.getRecords().size()`, except when the metadata carries an explicit `@records` value (in which case that value is honored — this is how `IcxGenerator` declares total index entries, since the ICX document is a single ICF record). Accessed via `IcfMetadata.getRecords()` / `getRecordsAsInt()`.

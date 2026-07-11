@@ -109,7 +109,14 @@ public final class Icf {
 
     // ---- write ----------------------------------------------------------
 
-    /** Serializes a document to ICF text using its own metadata and schema (round-trip faithful). */
+    /**
+     * Serializes a document to ICF text using its own metadata and schema (round-trip faithful).
+     *
+     * @throws org.icformat.icfj.exception.IcfWriteException when a record's shape doesn't
+     *         match the schema's declared kind &mdash; a collection node receives non-array
+     *         data, a container node receives non-object data, or a row value resolves to
+     *         a non-scalar.
+     */
     public static String write(IcfDocument document) {
         return WRITER.writeToString(document);
     }

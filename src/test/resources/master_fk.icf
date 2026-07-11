@@ -1,0 +1,24 @@
+@kind icf
+@version 1.0
+@delimiter comma
+@escape backslash
+
+@schema
+
+masters:
+
+  Vendor[]:
+    [VendorID, Name, City]
+
+  Project[]:
+    [ProjectID, Name, Location, VendorRef]
+
+@masters
+
+Vendor:
+  - V001, ABC Developers, Chennai
+
+Project:
+  - P001, XYZ Project, Coimbatore, Vendor:V001
+
+@data

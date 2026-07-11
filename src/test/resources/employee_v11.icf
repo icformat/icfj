@@ -1,0 +1,85 @@
+@kind icf
+@version 1.1
+@encoding utf-8
+@delimiter comma
+@escape backslash
+
+@metadata
+
+title: Employee Records
+department: Human Resources
+
+@schema id=Masters
+
+designation[]:
+  [desigid, designame]
+
+department[]:
+  [deptid, deptname, headref]
+
+@schema id=Employee
+
+employee:
+  [empid, empname, empemail, empstatus, idstatus]
+  !indexes:
+    = empid
+  !defaults:
+    = empstatus=employed
+  !constraints:
+    = empid:unique,
+      empemail:required
+  !expressions:
+    = empcode=empid*100
+
+salary[]:
+  [empref, month, year, amount]
+  !defaults:
+    = idstatus=issued
+
+project:
+  [projid, projname]
+
+notes:
+  [text]
+
+@masters
+
+designation:
+  - MGR01, Manager
+  - DEV01, Developer
+
+department:
+  - D001, Engineering, designation:MGR01
+  - D002, Operations, designation:MGR01
+
+@data
+
+@record id=1 schema=Employee primary=employee
+
+employee:
+  = 1,
+    Anand,
+    anand@example.com,
+    ,
+    tobeissued
+
+salary:
+  - employee:1, Jan, 2026, 12000
+  !overrides:
+    = idstatus=tobeissued,
+      certificates=notreceived
+  - employee:1, Feb, 2026, 12500
+
+project:PRJ001, Website Revamp
+
+notes:
+
+  <<TEXT
+  Joined via campus placement.
+  Background check pending.
+  TEXT>>
+
+@record id=2 schema=Employee checksum=sha256:abc123
+
+employee:
+  = 2, Bharat, bharat@example.com, , issued
