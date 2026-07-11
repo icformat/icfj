@@ -1,7 +1,9 @@
 package org.icformat.icfj;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.icformat.icfj.model.IcfObject;
@@ -53,6 +55,33 @@ public final class IcfRecord {
     /** Convenience accessor for the reserved {@code revision} attribute, or {@code null}. */
     public String getRevision() {
         return attributes.get("revision");
+    }
+
+    /** Convenience accessor for the reserved {@code checksum} attribute (spec §38), or {@code null}. */
+    public String getChecksum() {
+        return attributes.get("checksum");
+    }
+
+    /**
+     * The record's primary object names (spec §39): the comma-split value of the
+     * reserved {@code primary} attribute, e.g. {@code primary=employee,designation}
+     * &rarr; {@code ["employee", "designation"]}. Empty list when the attribute is
+     * absent. Primary objects act as record-local masters and are consulted before
+     * global masters during reference resolution (spec §45).
+     */
+    public List<String> getPrimary() {
+        String primary = attributes.get("primary");
+        if (primary == null || primary.trim().isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> names = new ArrayList<>();
+        for (String part : primary.split(",")) {
+            String name = part.trim();
+            if (!name.isEmpty()) {
+                names.add(name);
+            }
+        }
+        return Collections.unmodifiableList(names);
     }
 
     /**

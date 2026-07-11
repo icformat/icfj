@@ -9,6 +9,8 @@
 
 > Indent Comma Format (ICF) is a compact, schema-driven, human-readable hierarchical data format — the compactness of CSV, the readability of YAML, and the hierarchy of JSON/XML, with line-oriented streaming. See the format specification at **[icformat.org](https://icformat.org)**.
 
+**icfj 1.1.0 implements ICF specification v1.1**: schema annotations (`!indexes`, `!defaults`, `!constraints`, `!expressions`), row annotations (`!overrides`), record-local primary objects (`primary=`), multiline value rows, constraint validation, and a defaults+overrides resolution API — fully backward compatible with v1.0 documents.
+
 ---
 
 ## What is ICF?
@@ -17,7 +19,7 @@ An ICF document declares a hierarchy of named nodes **once** (a schema), then st
 
 ```text
 @kind icf
-@version 1.0
+@version 1.1
 
 @schema
 
@@ -40,8 +42,11 @@ Invoice:
 - **Validate** documents and inspect errors/warnings with stable diagnostic codes.
 - **Build** documents programmatically with a fluent API.
 - **Write** back to faithful, round-trip-stable ICF text.
-- **Multiple schemas**, **master data** with `Type:Id` references, **record attributes**, **compact object syntax**, and **preformatted text blocks** (`<<TAG ... TAG>>`).
-- **ICX index generation** — build the companion index as an `IcfDocument`.
+- **Multiple schemas**, **master data** with `Type:Id` references, **record attributes**, **compact object syntax**, **multiline value rows**, and **preformatted text blocks** (`<<TAG ... TAG>>`).
+- **Spec v1.1 annotations** — schema annotations (`!indexes`, `!defaults`, `!constraints`, `!expressions`) and row annotations (`!overrides`), with a resolution API (`getResolvedRecordData`) that applies defaults and overrides on a deep copy.
+- **Primary objects** (`primary=`) — record-local masters resolved before global masters (`document.resolveReference(record, "employee:2")`).
+- **Constraint validation** — `required` / `unique` constraints checked across masters and records (warnings, never errors).
+- **ICX index generation** — build the companion index as an `IcfDocument`, per ICX spec v1.1 (`recordindex[]` shared schema; legacy `index[]` accepted with a warning).
 - **Checksums** — `@hashmethod`-driven checksums (`sha256`/`md5`/`crc32` built in, pluggable registry for more) at generation time and write time.
 - **Zero runtime dependencies** — the model and JSON output are pure Core Java.
 
@@ -58,14 +63,14 @@ icfj is published on **Maven Central** — just add the dependency:
 <dependency>
     <groupId>org.icformat</groupId>
     <artifactId>icfj</artifactId>
-    <version>1.0.0</version>
+    <version>1.1.0</version>
 </dependency>
 ```
 
 Gradle:
 
 ```groovy
-implementation 'org.icformat:icfj:1.0.0'
+implementation 'org.icformat:icfj:1.1.0'
 ```
 
 ### Build from source

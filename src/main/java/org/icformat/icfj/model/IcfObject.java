@@ -13,10 +13,20 @@ import java.util.Map;
  * <p>Mutators come in two flavours: {@code set}/{@code put}/{@code putNull}
  * return {@code this} for fluent chaining, while {@code putObject}/{@code putArray}
  * return the newly created child so you can keep building into it.
+ *
+ * <p>Since ICF 1.1 an object that is a data <b>row</b> may carry <b>row
+ * annotations</b> (spec §46&ndash;§47), e.g. {@code !overrides}. They are stored
+ * lazily &mdash; rows without annotations pay no memory or API penalty
+ * ({@link #getRowAnnotations()} returns an empty map).
  */
 public final class IcfObject extends IcfNode {
 
+    /** Standard row annotation name: per-row default overrides (spec §47). */
+    public static final String ANNOTATION_OVERRIDES = "overrides";
+
     private final Map<String, IcfNode> children = new LinkedHashMap<>();
+    // Lazily created; null for the (overwhelmingly common) annotation-free row.
+    private Map<String, List<String>> rowAnnotations;
 
     @Override
     public Type getType() {
@@ -114,6 +124,82 @@ public final class IcfObject extends IcfNode {
         return children.remove(name);
     }
 
+    // ---- row annotations (spec §46–§47, since ICF 1.1) --------------------
+
+    /** Whether this row carries at least one row annotation. */
+    public boolean hasRowAnnotations() {
+        return rowAnnotations != null && !rowAnnotations.isEmpty();
+    }
+
+    /**
+     * All row annotations attached to this row, in declaration order:
+     * annotation name (without the leading {@code !}) &rarr; raw entry strings.
+     * Empty map when the row has none. Unmodifiable view; mutate through
+     * {@link #addRowAnnotationEntry(String, String)}.
+     */
+    public Map<String, List<String>> getRowAnnotations() {
+        if (rowAnnotations == null) {
+            return Collections.emptyMap();
+        }
+        return Collections.unmodifiableMap(rowAnnotations);
+    }
+
+    /** Appends one raw entry to the named row annotation, creating it if absent. */
+    public void addRowAnnotationEntry(String annotationName, String entry) {
+        declareRowAnnotation(annotationName).add(entry);
+    }
+
+    /**
+     * Ensures the named row annotation exists (possibly with zero entries) and
+     * returns its live entry list. Lets an entry-less {@code !name:} block
+     * survive round-trips.
+     */
+    public List<String> declareRowAnnotation(String annotationName) {
+        if (rowAnnotations == null) {
+            rowAnnotations = new LinkedHashMap<>();
+        }
+        return rowAnnotations.computeIfAbsent(annotationName, k -> new ArrayList<>());
+    }
+
+    /**
+     * The {@code !overrides} entries (spec §47) parsed as {@code field → value}
+     * from their {@code k=v} form. Entries without {@code =} are skipped here
+     * (but preserved raw in {@link #getRowAnnotations()}). Ordered; empty when absent.
+     */
+    public Map<String, String> getOverrides() {
+        Map<String, String> overrides = new LinkedHashMap<>();
+        if (rowAnnotations != null) {
+            List<String> entries = rowAnnotations.get(ANNOTATION_OVERRIDES);
+            if (entries != null) {
+                for (String entry : entries) {
+                    int eq = entry.indexOf('=');
+                    if (eq > 0) {
+                        overrides.put(entry.substring(0, eq).trim(), entry.substring(eq + 1).trim());
+                    }
+                }
+            }
+        }
+        return overrides;
+    }
+
+    // ---- copying ----------------------------------------------------------
+
+    /** Deep copy: children are copied recursively; row annotations are copied too. */
+    @Override
+    public IcfObject deepCopy() {
+        IcfObject copy = new IcfObject();
+        for (Map.Entry<String, IcfNode> entry : children.entrySet()) {
+            copy.children.put(entry.getKey(), entry.getValue().deepCopy());
+        }
+        if (rowAnnotations != null && !rowAnnotations.isEmpty()) {
+            copy.rowAnnotations = new LinkedHashMap<>();
+            for (Map.Entry<String, List<String>> entry : rowAnnotations.entrySet()) {
+                copy.rowAnnotations.put(entry.getKey(), new ArrayList<>(entry.getValue()));
+            }
+        }
+        return copy;
+    }
+
     // ---- serialization --------------------------------------------------
 
     @Override
@@ -153,11 +239,16 @@ public final class IcfObject extends IcfNode {
         if (this == o) {
             return true;
         }
-        return o instanceof IcfObject && children.equals(((IcfObject) o).children);
+        if (!(o instanceof IcfObject)) {
+            return false;
+        }
+        IcfObject other = (IcfObject) o;
+        return children.equals(other.children)
+                && getRowAnnotations().equals(other.getRowAnnotations());
     }
 
     @Override
     public int hashCode() {
-        return children.hashCode();
+        return children.hashCode() * 31 + getRowAnnotations().hashCode();
     }
 }

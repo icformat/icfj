@@ -88,6 +88,18 @@ public final class IcfArray extends IcfNode {
         return child;
     }
 
+    // ---- copying ----------------------------------------------------------
+
+    /** Deep copy: every element is copied recursively. */
+    @Override
+    public IcfArray deepCopy() {
+        IcfArray copy = new IcfArray();
+        for (IcfNode element : elements) {
+            copy.elements.add(element.deepCopy());
+        }
+        return copy;
+    }
+
     // ---- serialization --------------------------------------------------
 
     @Override

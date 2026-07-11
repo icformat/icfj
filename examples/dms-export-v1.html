@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DMS Export Schema v1 — ICF / ICX</title>
+<meta name="description" content="Schema definition referenced by the ICF @schema-url directive: a Document Management System export modelled in Indent Comma Format (ICF) with a companion ICX index.">
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1f2933;
+    --muted: #647280;
+    --accent: #0f766e;
+    --accent-soft: #d7f0ec;
+    --line: #e3e8ee;
+    --code-bg: #0f172a;
+    --code-fg: #e2e8f0;
+    --table-stripe: #f6f8fa;
+    --ref: #7c3aed;
+    --req: #b91c1c;
+    --max: 1180px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--fg);
+    background: var(--bg);
+    line-height: 1.6;
+    font-size: 16px;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre, .mono { font-family: "SF Mono", "JetBrains Mono", "Fira Code", Consolas, monospace; }
+
+  header.page {
+    background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+    color: #ecfeff;
+    padding: 2.6rem 1.5rem;
+  }
+  header.page .inner { max-width: var(--max); margin: 0 auto; }
+  header.page h1 { margin: 0 0 .35rem; font-size: 2rem; letter-spacing: -.02em; }
+  header.page p { margin: .2rem 0; color: #c7f2ec; }
+  header.page .pill {
+    display: inline-block; margin-top: .8rem; margin-right: .4rem;
+    background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.25);
+    padding: .15rem .65rem; border-radius: 999px; font-size: .8rem;
+  }
+  header.page .url {
+    margin-top: 1rem; font-size: .85rem; background: rgba(0,0,0,.22);
+    padding: .55rem .8rem; border-radius: 8px; display: inline-block; color: #d7f0ec;
+    word-break: break-all;
+  }
+
+  .layout { max-width: var(--max); margin: 0 auto; display: grid; grid-template-columns: 240px 1fr; gap: 2.5rem; padding: 2rem 1.5rem 4rem; }
+  nav.toc { position: sticky; top: 1rem; align-self: start; font-size: .92rem; }
+  nav.toc h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 1.2rem 0 .4rem; }
+  nav.toc a { display: block; padding: .25rem 0; color: var(--fg); border-left: 2px solid transparent; padding-left: .7rem; }
+  nav.toc a:hover { border-left-color: var(--accent); color: var(--accent); text-decoration: none; }
+
+  main { min-width: 0; }
+  section { margin-bottom: 3rem; scroll-margin-top: 1rem; }
+  h2.sec { font-size: 1.5rem; margin: 0 0 .2rem; letter-spacing: -.01em; padding-bottom: .4rem; border-bottom: 2px solid var(--accent-soft); }
+  h3 { font-size: 1.1rem; margin: 1.6rem 0 .5rem; }
+  p { margin: .7rem 0; }
+  .lead { font-size: 1.05rem; color: #374151; }
+
+  .note {
+    background: var(--accent-soft); border-left: 4px solid var(--accent);
+    padding: .8rem 1rem; border-radius: 0 8px 8px 0; margin: 1rem 0; font-size: .95rem;
+  }
+  .note strong { color: var(--accent); }
+
+  pre {
+    background: var(--code-bg); color: var(--code-fg); padding: 1rem 1.1rem;
+    border-radius: 10px; overflow-x: auto; font-size: .86rem; line-height: 1.5; margin: 1rem 0;
+  }
+  pre .c { color: #7dd3fc; }   /* directives / comments */
+  pre .k { color: #fca5a5; }   /* keywords / node names */
+  pre .r { color: #c4b5fd; }   /* references */
+  p code, li code, td code { background: #eef2f5; padding: .1rem .4rem; border-radius: 5px; font-size: .86em; }
+
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: .9rem; }
+  th, td { text-align: left; padding: .55rem .7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f0f4f5; font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  tbody tr:nth-child(even) { background: var(--table-stripe); }
+  td.field { font-family: "SF Mono", Consolas, monospace; font-weight: 600; white-space: nowrap; }
+  td.type { color: var(--muted); white-space: nowrap; font-size: .85rem; }
+
+  .tag { display: inline-block; font-size: .68rem; font-weight: 700; padding: .08rem .45rem; border-radius: 4px; vertical-align: middle; letter-spacing: .03em; }
+  .tag.req { background: #fee2e2; color: var(--req); }
+  .tag.pk  { background: #fef3c7; color: #92400e; }
+  .tag.ref { background: #ede9fe; color: var(--ref); }
+  .tag.opt { background: #e5e7eb; color: #4b5563; }
+
+  .diagram {
+    border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem; margin: 1.2rem 0;
+    background: #fbfdfd; overflow-x: auto;
+  }
+  .diagram pre { background: transparent; color: #334155; padding: 0; font-size: .82rem; }
+
+  footer { border-top: 1px solid var(--line); padding: 2rem 1.5rem; color: var(--muted); font-size: .85rem; }
+  footer .inner { max-width: var(--max); margin: 0 auto; }
+
+  @media (max-width: 820px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position: static; border-bottom: 1px solid var(--line); padding-bottom: 1rem; margin-bottom: 1rem; }
+  }
+</style>
+</head>
+<body>
+
+<header class="page">
+  <div class="inner">
+    <h1>DMS Export Schema <span style="opacity:.7;font-weight:400">v1</span></h1>
+    <p>Data model for a Document Management System export, expressed in <strong>Indent Comma Format (ICF&nbsp;1.0)</strong> with a companion <strong>ICX&nbsp;1.0</strong> index.</p>
+    <span class="pill">ICF 1.0</span><span class="pill">ICX 1.0</span><span class="pill">Namespace: org.icformat.dms</span>
+    <div class="url mono">@schema-url https://icformat.org/schema/dms-export-v1</div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="toc">
+    <h2>Contents</h2>
+    <a href="#overview">Overview</a>
+    <a href="#data-vs-index">Data vs. Index</a>
+    <h2>Data entities (ICF)</h2>
+    <a href="#categories">Document Categories</a>
+    <a href="#folders">Document Folders</a>
+    <a href="#documents">Documents</a>
+    <h2>Index entities (ICX)</h2>
+    <a href="#master-indexes">Master Indexes</a>
+    <a href="#document-indexes">Document Indexes</a>
+    <a href="#line-indexes">Line Indexes</a>
+    <h2>Reference</h2>
+    <a href="#example">Full example</a>
+  </nav>
+
+  <main>
+    <section id="overview">
+      <h2 class="sec">Overview</h2>
+      <p class="lead">This page is the schema definition that a DMS-export <code>.icf</code> file points to via its <code>@schema-url</code> directive. It documents the <em>intended</em> meaning, types, and relationships of every node — information that the inline <code>@schema</code> (which only declares field <em>order</em>) does not capture.</p>
+
+      <div class="note">
+        <strong>The file still carries its own <code>@schema</code>.</strong> <code>@schema-url</code> is an informational pointer for humans and validators; ICF parsers do not fetch it. Records are parsed positionally against the schema declared <em>inside</em> the file. This page tells you what those positions <em>mean</em>.
+      </div>
+
+      <p>A DMS export has two layers:</p>
+      <ul>
+        <li><strong>Data</strong> — the documents themselves and the reference data they hang off of: <a href="#categories">categories</a>, <a href="#folders">folders</a>, and <a href="#documents">documents</a>. This lives in the <code>.icf</code> file.</li>
+        <li><strong>Indexes</strong> — a companion <code>.icx</code> file that lets a reader jump straight to any record without scanning: <a href="#master-indexes">master indexes</a>, <a href="#document-indexes">document indexes</a>, and the underlying <a href="#line-indexes">line indexes</a>.</li>
+      </ul>
+
+      <div class="diagram">
+<pre>
+  Document Categories ─┐                    Master Indexes ─┐
+  Document Folders ────┤                    Document Indexes┤  →  point by byte
+                       ├─◀ referenced by                    ├──   offset / line
+        Documents ─────┘     Documents      Line Indexes ───┘     into the .icf
+        (the .icf data)                     (the .icx index)
+</pre>
+      </div>
+    </section>
+
+    <section id="data-vs-index">
+      <h2 class="sec">Data vs. Index</h2>
+      <p>The same records appear in two files, serving different jobs:</p>
+      <table>
+        <thead><tr><th>File</th><th>Holds</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">dms-export.icf</td><td>Categories, Folders, Documents (full content)</td><td>The authoritative data. Self-contained and streamable.</td></tr>
+          <tr><td class="mono">dms-export.icx</td><td>One index row per record (id, line, byte offset, size, checksum)</td><td>Random access, integrity checks, incremental sync. Optional &mdash; the export works without it.</td></tr>
+        </tbody>
+      </table>
+      <p>Every index row shares the same six fields (the ICX <code>index[]</code> shape). The <a href="#line-indexes">Line Indexes</a> section explains those columns once; the <a href="#master-indexes">Master</a> and <a href="#document-indexes">Document</a> index sections explain what is being indexed.</p>
+    </section>
+
+    <!-- ============ DATA ============ -->
+
+    <section id="categories">
+      <h2 class="sec">Document Categories</h2>
+      <p>A <strong>category</strong> classifies documents by kind (Invoices, Contracts, Reports&hellip;) and carries policy such as retention. Categories are <strong>master data</strong>: defined once, referenced by many documents as <code>Category:&lt;CategoryID&gt;</code>.</p>
+
+      <h3>ICF schema</h3>
+<pre><span class="c">@schema id=Masters</span>
+
+<span class="k">Category[]</span>:
+  [CategoryID, Name, Description, RetentionYears]</pre>
+
+      <h3>Master rows (<code>@masters</code> section)</h3>
+<pre><span class="c">@masters</span>
+
+<span class="k">Category</span>:
+  - CAT001, Invoices, Supplier invoices, 8
+  - CAT002, Contracts, Legal agreements, 15
+  - CAT003, Reports, Internal reports, 3</pre>
+
+      <h3>Fields</h3>
+      <table>
+        <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td class="field">CategoryID</td><td class="type">string</td><td>Primary key. <span class="tag pk">key</span> Unique; the first field is the master identifier used by <code>Category:&lt;id&gt;</code> references.</td></tr>
+          <tr><td class="field">Name</td><td class="type">string</td><td>Human-readable category name. <span class="tag req">required</span></td></tr>
+          <tr><td class="field">Description</td><td class="type">string</td><td>Short description of what belongs in the category. <span class="tag opt">optional</span></td></tr>
+          <tr><td class="field">RetentionYears</td><td class="type">integer</td><td>Number of years documents in this category must be retained.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="folders">
+      <h2 class="sec">Document Folders</h2>
+      <p>A <strong>folder</strong> places documents in a hierarchy, like directories in a filesystem. Folders are master data too; the tree is formed by each folder pointing at its parent via <code>Folder:&lt;FolderID&gt;</code> (the root folder has an empty parent).</p>
+
+      <h3>ICF schema</h3>
+<pre><span class="c">@schema id=Masters</span>
+
+<span class="k">Folder[]</span>:
+  [FolderID, Name, ParentFolder, Path]</pre>
+
+      <h3>Master rows</h3>
+<pre><span class="k">Folder</span>:
+  - FLD001, Root, , /
+  - FLD002, 2026, <span class="r">Folder:FLD001</span>, /2026
+  - FLD003, Invoices, <span class="r">Folder:FLD002</span>, /2026/Invoices</pre>
+
+      <h3>Fields</h3>
+      <table>
+        <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td class="field">FolderID</td><td class="type">string</td><td>Primary key. <span class="tag pk">key</span></td></tr>
+          <tr><td class="field">Name</td><td class="type">string</td><td>Folder display name. <span class="tag req">required</span></td></tr>
+          <tr><td class="field">ParentFolder</td><td class="type">ref → Folder</td><td>Parent in the tree, as <code>Folder:&lt;id&gt;</code>. <span class="tag ref">reference</span> Empty for the root folder.</td></tr>
+          <tr><td class="field">Path</td><td class="type">string</td><td>Materialised path for convenience (e.g. <code>/2026/Invoices</code>). Derivable from the parent chain.</td></tr>
+        </tbody>
+      </table>
+      <div class="note"><strong>Cycles are invalid.</strong> The <code>ParentFolder</code> chain must terminate at a root folder (empty parent); a validator following <code>@schema-url</code> can enforce this even though ICF itself does not.</div>
+    </section>
+
+    <section id="documents">
+      <h2 class="sec">Documents</h2>
+      <p>A <strong>document</strong> is the core record: one filed item (an invoice, a contract&hellip;) with its metadata. Each document references exactly one <a href="#categories">category</a> and one <a href="#folders">folder</a> by master reference.</p>
+
+      <h3>ICF schema</h3>
+<pre><span class="c">@schema id=Document</span>
+
+<span class="k">Document</span>:
+  [DocumentID, Title, Category, Folder, DocumentDate, FileName, MimeType, Pages, Status]</pre>
+
+      <h3>Data records (<code>@data</code> section)</h3>
+<pre><span class="c">@data</span>
+
+<span class="c">@record schema=Document id=DOC1001</span>
+<span class="k">Document</span>:
+  = DOC1001, Acme Invoice 5567, <span class="r">Category:CAT001</span>, <span class="r">Folder:FLD003</span>, 2026-05-12, acme-5567.pdf, application/pdf, 3, FILED</pre>
+
+      <h3>Fields</h3>
+      <table>
+        <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td class="field">DocumentID</td><td class="type">string</td><td>Primary key. <span class="tag pk">key</span> Mirrored as the <code>@record id=</code> attribute.</td></tr>
+          <tr><td class="field">Title</td><td class="type">string</td><td>Document title. <span class="tag req">required</span></td></tr>
+          <tr><td class="field">Category</td><td class="type">ref → Category</td><td>Classification, as <code>Category:&lt;id&gt;</code>. <span class="tag ref">reference</span> <span class="tag req">required</span></td></tr>
+          <tr><td class="field">Folder</td><td class="type">ref → Folder</td><td>Location in the tree, as <code>Folder:&lt;id&gt;</code>. <span class="tag ref">reference</span> <span class="tag req">required</span></td></tr>
+          <tr><td class="field">DocumentDate</td><td class="type">date (YYYY-MM-DD)</td><td>The document's own date (e.g. invoice date).</td></tr>
+          <tr><td class="field">FileName</td><td class="type">string</td><td>Original file name of the stored binary.</td></tr>
+          <tr><td class="field">MimeType</td><td class="type">string</td><td>Media type of the stored binary (e.g. <code>application/pdf</code>).</td></tr>
+          <tr><td class="field">Pages</td><td class="type">integer</td><td>Page count, where applicable.</td></tr>
+          <tr><td class="field">Status</td><td class="type">enum</td><td>One of <code>DRAFT</code>, <code>FILED</code>, <code>ARCHIVED</code>.</td></tr>
+        </tbody>
+      </table>
+      <div class="note"><strong>Why this needs <code>@schema-url</code>:</strong> the inline ICF schema only says the 3rd value is "Category". <em>This page</em> says it must be a reference to an existing <code>Category</code> master, that <code>DocumentDate</code> is an ISO date, and that <code>Status</code> is one of three values — the type and relationship constraints ICF 1.0 does not encode.</div>
+    </section>
+
+    <!-- ============ INDEX ============ -->
+
+    <section id="master-indexes">
+      <h2 class="sec">Master Indexes</h2>
+      <p>In the companion <code>.icx</code>, the <strong>master indexes</strong> are the <code>@masters</code> section: one index collection per master type (<a href="#categories">Category</a>, <a href="#folders">Folder</a>), with one row per master record. They let a reader resolve a reference like <code>Category:CAT001</code> straight to the bytes of that master in the <code>.icf</code> file.</p>
+
+      <h3>ICX</h3>
+<pre><span class="c">@masters</span>
+
+<span class="k">Category</span>:
+  - CAT001, , 24, 410, 38, <span class="r">sha256:7d8f…</span>
+  - CAT002, , 25, 449, 41, <span class="r">sha256:1aa2…</span>
+
+<span class="k">Folder</span>:
+  - FLD001, , 30, 520, 22, <span class="r">sha256:9c0e…</span>
+  - FLD002, , 31, 543, 35, <span class="r">sha256:4b71…</span></pre>
+      <p>Each row uses the shared <a href="#line-indexes">index shape</a>; the <code>RecordID</code> is the master's primary key (e.g. <code>CAT001</code>).</p>
+    </section>
+
+    <section id="document-indexes">
+      <h2 class="sec">Document Indexes</h2>
+      <p>The <strong>document indexes</strong> are the <code>@data</code> section of the <code>.icx</code>: one index collection per document type, with one row per document. This is what powers "open document DOC1001" without reading the whole archive.</p>
+
+      <h3>ICX</h3>
+<pre><span class="c">@data</span>
+
+<span class="k">Document</span>:
+  - DOC1001, 7f3a8c20-…, 70, 1320, 142, <span class="r">sha256:e3b0…</span>
+  - DOC1002, 9b1d4f55-…, 73, 1462, 138, <span class="r">sha256:a44c…</span></pre>
+      <p>Here <code>RecordID</code> is the <code>DocumentID</code> and the optional <code>UUID</code> carries the document's globally unique id.</p>
+    </section>
+
+    <section id="line-indexes">
+      <h2 class="sec">Line Indexes</h2>
+      <p>"Line index" refers to the positional columns every index row carries — the part that maps a record to its exact place in the <code>.icf</code> file. All master and document index rows share this one structure:</p>
+
+      <h3>Shared index shape (ICX <code>index[]</code>)</h3>
+<pre><span class="c">@schema</span>
+
+<span class="k">index[]</span>:
+  [RecordID, UUID, Line, Offset, Size, Checksum]</pre>
+
+      <h3>Columns</h3>
+      <table>
+        <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td class="field">RecordID</td><td class="type">string</td><td>The indexed record's identifier (a <code>DocumentID</code>, <code>CategoryID</code>, etc.).</td></tr>
+          <tr><td class="field">UUID</td><td class="type">string</td><td>Globally unique id of the record, if assigned. <span class="tag opt">optional</span></td></tr>
+          <tr><td class="field">Line</td><td class="type">integer</td><td><strong>Line index:</strong> the 1-based line number in the <code>.icf</code> where this record begins.</td></tr>
+          <tr><td class="field">Offset</td><td class="type">integer (bytes)</td><td>Byte offset of the record from the start of the file (UTF-8, LF line endings). Enables a direct seek.</td></tr>
+          <tr><td class="field">Size</td><td class="type">integer (bytes)</td><td>Length of the record body in bytes — read exactly this many from <code>Offset</code>.</td></tr>
+          <tr><td class="field">Checksum</td><td class="type">string</td><td>Self-describing digest of the record body, e.g. <code>sha256:e3b0…</code>, governed by the file's <code>@hashmethod</code>. Verifies integrity after a seek.</td></tr>
+        </tbody>
+      </table>
+      <div class="note"><strong>Advisory, not authoritative.</strong> Per the ICX spec, <code>Line</code> and <code>Offset</code> are optimisation hints: if the <code>.icf</code> is edited, regenerate the <code>.icx</code>. Correctness must never depend on them — they only make access faster.</div>
+    </section>
+
+    <!-- ============ EXAMPLE ============ -->
+
+    <section id="example">
+      <h2 class="sec">Full example</h2>
+      <p>A minimal but complete pair of files conforming to this schema.</p>
+
+      <h3>dms-export.icf</h3>
+<pre><span class="c">@kind icf</span>
+<span class="c">@version 1.0</span>
+<span class="c">@schema-url https://icformat.org/schema/dms-export-v1</span>
+<span class="c">@namespace org.icformat.dms</span>
+<span class="c">@hashmethod sha256</span>
+
+<span class="c">@schema id=Masters</span>
+
+<span class="k">Category[]</span>:
+  [CategoryID, Name, Description, RetentionYears]
+
+<span class="k">Folder[]</span>:
+  [FolderID, Name, ParentFolder, Path]
+
+<span class="c">@schema id=Document</span>
+
+<span class="k">Document</span>:
+  [DocumentID, Title, Category, Folder, DocumentDate, FileName, MimeType, Pages, Status]
+
+<span class="c">@masters</span>
+
+<span class="k">Category</span>:
+  - CAT001, Invoices, Supplier invoices, 8
+
+<span class="k">Folder</span>:
+  - FLD001, Root, , /
+  - FLD003, Invoices, <span class="r">Folder:FLD001</span>, /Invoices
+
+<span class="c">@data</span>
+
+<span class="c">@record schema=Document id=DOC1001</span>
+<span class="k">Document</span>:
+  = DOC1001, Acme Invoice 5567, <span class="r">Category:CAT001</span>, <span class="r">Folder:FLD003</span>, 2026-05-12, acme-5567.pdf, application/pdf, 3, FILED</pre>
+
+      <h3>dms-export.icx</h3>
+<pre><span class="c">@kind icx</span>
+<span class="c">@version 1.0</span>
+<span class="c">@source dms-export.icf</span>
+<span class="c">@sourcerevision 1</span>
+<span class="c">@hashmethod sha256</span>
+
+<span class="c">@schema</span>
+
+<span class="k">index[]</span>:
+  [RecordID, UUID, Line, Offset, Size, Checksum]
+
+<span class="c">@masters</span>
+
+<span class="k">Category</span>:
+  - CAT001, , 19, 360, 34, <span class="r">sha256:7d8f…</span>
+
+<span class="k">Folder</span>:
+  - FLD001, , 24, 470, 18, <span class="r">sha256:9c0e…</span>
+  - FLD003, , 25, 488, 41, <span class="r">sha256:4b71…</span>
+
+<span class="c">@data</span>
+
+<span class="k">Document</span>:
+  - DOC1001, 7f3a8c20-9d4e-4a1b-8c2f-1e6b55440000, 31, 690, 120, <span class="r">sha256:e3b0…</span></pre>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div class="inner">
+    <p><strong>DMS Export Schema v1</strong> — referenced by <code>@schema-url https://icformat.org/schema/dms-export-v1</code>.</p>
+    <p>Indent Comma Format and Indent Comma Index Format are documented at <a href="https://icformat.org">icformat.org</a>. This schema page is illustrative; ICF parsers do not fetch <code>@schema-url</code> — it is a reference for humans and validation tooling.</p>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -98,7 +98,7 @@ public final class IcfWriter {
 
     private static IcfMetadata defaultMetadata() {
         IcfMetadata metadata = new IcfMetadata();
-        metadata.put("version", "1.0");
+        metadata.put("version", "1.1");
         metadata.put("encoding", "utf-8");
         metadata.put("delimiter", "comma");
         metadata.put("escape", "backslash");
@@ -239,7 +239,11 @@ public final class IcfWriter {
         }
     }
 
-    /** Mirrors {@code IcfParser.findMasterTypeSchema}: look under {@code masters:} first, then top-level. */
+    /**
+     * Mirrors {@code IcfParser.findMasterTypeSchema}: look under {@code masters:}
+     * first, then top-level nodes, then any nested descendant (so master types
+     * grouped under a parent container resolve to the right schema node).
+     */
     private static SchemaNode findMasterTypeSchema(IcfSchemas schemas, String typeName) {
         for (IcfSchema s : schemas.asMap().values()) {
             SchemaNode container = s.getTopLevelNode(IcfMasters.MASTERS_NODE_NAME);
@@ -254,6 +258,26 @@ public final class IcfWriter {
             SchemaNode node = s.getTopLevelNode(typeName);
             if (node != null) {
                 return node;
+            }
+        }
+        for (IcfSchema s : schemas.asMap().values()) {
+            SchemaNode found = findDescendantNode(s.getRoot(), typeName);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** Depth-first search for a descendant schema node by name, in declaration order. */
+    private static SchemaNode findDescendantNode(SchemaNode node, String name) {
+        for (SchemaNode child : node.getChildren().values()) {
+            if (child.getName().equals(name)) {
+                return child;
+            }
+            SchemaNode deeper = findDescendantNode(child, name);
+            if (deeper != null) {
+                return deeper;
             }
         }
         return null;
@@ -285,6 +309,7 @@ public final class IcfWriter {
             }
             joinValues(sb, values, delimiter);
             sb.append(nl);
+            writeRowAnnotations(sb, element, 1, delimiter, escape);
         }
     }
 
@@ -313,9 +338,47 @@ public final class IcfWriter {
             sb.append('[').append(joinFields(node.getFields(), delimiter, escape)).append(']').append(nl);
         }
 
+        // Schema annotations (spec §22 order: field list, then annotations, then children).
+        writeAnnotations(sb, node.getAnnotations(), depth + 1, delimiter, escape);
+
         for (SchemaNode child : node.getChildren().values()) {
             sb.append(nl);
             writeSchemaNode(sb, child, depth + 1, delimiter, escape);
+        }
+    }
+
+    /**
+     * Emits an annotation block ({@code !name:} + one {@code =} row with the
+     * entries comma-joined) per annotation, at the given depth. Used for both
+     * schema annotations (spec §25) and row annotations (spec §46).
+     */
+    private void writeAnnotations(StringBuilder sb, Map<String, List<String>> annotations,
+                                  int depth, char delimiter, char escape) {
+        if (annotations.isEmpty()) {
+            return;
+        }
+        String nl = options.getNewline();
+        for (Map.Entry<String, List<String>> annotation : annotations.entrySet()) {
+            indent(sb, depth);
+            sb.append('!').append(escapeToken(annotation.getKey(), delimiter, escape)).append(':').append(nl);
+            if (!annotation.getValue().isEmpty()) {
+                indent(sb, depth + 1);
+                sb.append("= ");
+                List<String> entries = new ArrayList<>();
+                for (String entry : annotation.getValue()) {
+                    entries.add(IcfEscaper.escapeValue(entry, delimiter, escape));
+                }
+                joinValues(sb, entries, delimiter);
+                sb.append(nl);
+            }
+        }
+    }
+
+    /** Emits the row annotations attached to a row object right after its row (spec §46). */
+    private void writeRowAnnotations(StringBuilder sb, IcfNode element, int depth,
+                                     char delimiter, char escape) {
+        if (element instanceof IcfObject && ((IcfObject) element).hasRowAnnotations()) {
+            writeAnnotations(sb, ((IcfObject) element).getRowAnnotations(), depth, delimiter, escape);
         }
     }
 
@@ -409,6 +472,7 @@ public final class IcfWriter {
             String multiline = singleMultilineValue(node, element);
             if (multiline != null && !containsTextBlockCollision(multiline)) {
                 writeTextBlock(sb, depth, multiline);
+                writeRowAnnotations(sb, element, depth, delimiter, escape);
                 return;
             }
         }
@@ -426,6 +490,7 @@ public final class IcfWriter {
         }
         joinValues(sb, values, delimiter);
         sb.append(options.getNewline());
+        writeRowAnnotations(sb, element, depth, delimiter, escape);
     }
 
     private String valueText(IcfNode value, char delimiter, char escape) {

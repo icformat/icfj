@@ -127,6 +127,17 @@ public abstract class IcfNode {
         return defaultValue;
     }
 
+    // ---- copying ----------------------------------------------------------
+
+    /**
+     * Returns a deep copy of this node. Containers ({@link IcfObject},
+     * {@link IcfArray}) copy their contents recursively (including row
+     * annotations); immutable value nodes return themselves.
+     */
+    public IcfNode deepCopy() {
+        return this;
+    }
+
     // ---- factories ------------------------------------------------------
 
     public static IcfObject object() {
