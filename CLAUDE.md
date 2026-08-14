@@ -85,6 +85,7 @@ When changing parser or writer behavior, preserve this invariant or you'll break
 - **Scalar arrays are not native to ICF.** The writer materializes them as a collection of single-field rows using `WriterOptions.scalarArrayField` (default `"value"`). Round-trip of `["a","b"]` becomes `[{value:"a"},{value:"b"}]` — this is by design.
 - **Field-list-on-container is informational.** For container nodes, the `[Project, Vendor]`-style list lists child names; the parser ignores it for data shape (it's reproduced on write for fidelity).
 - **Indentation.** 2-space recommended, tab triggers a `TAB_INDENT` warning but doesn't break parsing (tab counts as 1).
+- **Comments** (spec v1.1 §55). A line whose first non-blank character is `#` (`IcfParser.COMMENT_CHAR`) is skipped exactly like a blank line — everywhere outside text blocks, never terminating a pending multiline row, never drawing `TAB_INDENT`. Discarded on parse (spec permits it); the writer never re-emits them and checksums are unaffected.
 
 ## Dependency policy
 
@@ -114,3 +115,9 @@ JUnit 5 (`org.junit.jupiter`). Canonical fixtures:
 - `src/test/resources/employee_v11.icf` — the v1.1 kitchen sink: `@version 1.1`, two `@schema id=` blocks, all four standard schema annotations, `!overrides`, `primary=`, `checksum=`, a multiline row, compact syntax, a master FK, and a text block. Must parse with **zero** diagnostics and round-trip to an identical model.
 
 The strongest correctness checks are the round-trip tests: `IcfWriterTest.roundTripsParsedDocumentSemantically`, `MastersAndAttributesTest.roundTripsMastersAndAttributesThroughTheWriter`, `MultiSchemaTest.roundTripsMultiSchemaDocument`, `TextBlockTest.roundTripsFullTextBlockFixture`, and `EmployeeV11FixtureTest.roundTripsToAnIdenticalModelIncludingAnnotations`. Run these first whenever you change parser or writer output.
+
+<!-- steerai:memory -->
+## SteerAI Memory & Help
+- Past prompts and actions for this project are stored as knowledge entries under `.steerai/knowledge/` at the project root — `topics/` (distilled decisions/state), `prompts/` (raw records), `index.md` (entry point). Consult them before re-deriving past context.
+- If the user asks how SteerAI itself works, consult the user guide at `~/.steerai/help/HELP.md`.
+<!-- /steerai:memory -->

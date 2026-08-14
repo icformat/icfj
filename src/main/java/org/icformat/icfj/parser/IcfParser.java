@@ -47,6 +47,9 @@ public final class IcfParser {
     public static final int SUPPORTED_MAJOR_VERSION = 1;
     public static final int SUPPORTED_MINOR_VERSION = 1;
 
+    /** The default comment character (spec v1.1 §55). */
+    public static final char COMMENT_CHAR = '#';
+
     /**
      * Shape of a candidate {@code Type:Id} reference (spec §44): an identifier
      * (per the v1.1 EBNF, letters/digits/{@code _ . -}), a colon, then
@@ -329,11 +332,19 @@ public final class IcfParser {
                     continue;
                 }
 
-                int indent = leadingIndent(raw, lineNo);
                 String content = raw.trim();
                 if (content.isEmpty()) {
                     continue; // blank lines are ignored (a pending multiline row persists, spec §59)
                 }
+
+                // Comment lines (spec v1.1 §55): a line whose first non-blank character is
+                // the comment character is ignored everywhere outside text blocks, exactly
+                // like a blank line (pending rows persist; semantics never affected).
+                if (content.charAt(0) == COMMENT_CHAR) {
+                    continue;
+                }
+
+                int indent = leadingIndent(raw, lineNo);
 
                 // Multiline value rows (spec §59): while a row is pending, a line is a
                 // continuation segment only when BOTH hold — it is indented strictly
